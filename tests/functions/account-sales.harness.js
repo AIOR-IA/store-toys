@@ -496,6 +496,61 @@ const extra1 = [{ kind: 'EXTRA', name: 'Oso de felpa', unitPriceCents: 30000, qu
     check('F43. el stock NUNCA se restauró incorrectamente (la cancelación nunca se aplicó)', store.get('products/bear').stock === bearStockBeforeRace);
     check('F43. la cuenta sigue PENDING con el abono real intacto (paidCents 2000)', accountSale(code).status === 'PENDING' && accountSale(code).paidCents === 2000);
 
+    // ---------- Rebaja/descuento en Ventas a Cuenta (plan §26.23) ----------
+    console.log('\nG1-G4. Rebaja: sin rebaja, con rebaja válida, subtotal/total correctos');
+    reset();
+    let gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G1', items: bear2 }));
+    check('G1. create sin rebaja (campo ausente) → discountCents 0, total = subtotal', gr.ok && accountSale(gr.value.code).discountCents === 0 && accountSale(gr.value.code).totalCents === accountSale(gr.value.code).subtotalCents, JSON.stringify(gr));
+
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G2', items: bear2, discountCents: 1000 }));
+    check('G2. create con rebaja válida (1000) aceptada', gr.ok, JSON.stringify(gr));
+    check('G3. subtotal correcto (15000, 2 x bear a 7500)', accountSale(gr.value.code).subtotalCents === 15000);
+    check('G4. total = subtotal - discount (15000 - 1000 = 14000)', accountSale(gr.value.code).totalCents === 14000 && accountSale(gr.value.code).balanceCents === 14000, JSON.stringify(accountSale(gr.value.code)));
+
+    console.log('\nG5-G8. Validación del descuento');
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G5', items: bear2, discountCents: -500 }));
+    check('G5. discount negativo: rechazado, invalid-argument', !gr.ok && gr.code === 'invalid-argument', JSON.stringify(gr));
+
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G6', items: [{ kind: 'PRODUCT', productId: 'cheap', quantity: 1 }], discountCents: 500 }));
+    check('G6. discount >= subtotal (500 >= 500): rechazado, failed-precondition, nada se creó', !gr.ok && gr.code === 'failed-precondition' && !accountSale('AC000001'), JSON.stringify(gr));
+
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G7', items: bear2, discountCents: 750 }));
+    check('G7. discount fuera de la lista cerrada (750): rechazado, invalid-argument', !gr.ok && gr.code === 'invalid-argument', JSON.stringify(gr));
+
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G8', items: bear2, discountCents: 1000, totalCents: 1 }));
+    check('G8. backend ignora cualquier totalCents falso enviado por el cliente (sigue dando 14000)', gr.ok && accountSale(gr.value.code).totalCents === 14000, JSON.stringify(gr));
+
+    console.log('\nG9-G10. discountCents forma parte de la intención de idempotencia');
+    reset();
+    const discReq = 'req-disc-fixed';
+    let gFirst = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: discReq, customerName: 'G9', items: bear2, discountCents: 1000 }));
+    let gRetry = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: discReq, customerName: 'G9', items: bear2, discountCents: 1000 }));
+    check('G9. mismo requestId + mismos items + MISMO discount → idempotente, misma cuenta, stock descontado una sola vez', gFirst.ok && gRetry.ok && gFirst.value.code === gRetry.value.code && store.get('products/bear').stock === 8, JSON.stringify([gFirst, gRetry]));
+
+    let gConflict = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: discReq, customerName: 'G9', items: bear2, discountCents: 1500 }));
+    check('G10. mismo requestId + mismos items + discount DISTINTO → rechazado, failed-precondition', !gConflict.ok && gConflict.code === 'failed-precondition', JSON.stringify(gConflict));
+
+    console.log('\nG11-G12. Stock con rebaja: igual que sin rebaja');
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G11', items: bear2, discountCents: 1000 }));
+    check('G11. stock se descuenta igual con rebaja (10 → 8)', gr.ok && store.get('products/bear').stock === 8, JSON.stringify(gr));
+    r = await outcome(call(cancelAccountSale, 'admin', { accountSaleId: gr.value.code, reason: 'x' }));
+    check('G12. cancel restaura stock igual, con o sin rebaja (8 → 10)', r.ok && store.get('products/bear').stock === 10, JSON.stringify(r));
+
+    console.log('\nG31-G33. La rebaja no es dinero: nunca entra a dailySummaries/dailySellerSummaries por sí sola');
+    reset();
+    gr = await outcome(call(createAccountSale, 'seller', { accountSaleRequestId: reqId(), customerName: 'G31', items: bear2, discountCents: 1000 }));
+    check('G31. crear con rebaja NUNCA toca dailySummaries (crear nunca es ingreso, con o sin rebaja)', !summary());
+
+    r = await outcome(call(registerAccountPayment, 'seller', { accountPaymentId: payId(), accountSaleId: gr.value.code, payments: [{ method: 'cash', amountCents: 6000 }] }));
+    check('G32. solo el abono REAL (6000) entra a dailySummaries — nunca el total (14000) ni el subtotal (15000) ni la rebaja (1000)', r.ok && summary().accountSalePaymentsCashCents === 6000 && summary().accountSalePaymentsCents === 6000, JSON.stringify([r, summary()]));
+    check('G33. seller cashbox del vendedor suma exactamente el abono real (6000), nunca el total descontado', sellerSummary('seller').cashCents === 6000, JSON.stringify(sellerSummary('seller')));
+
     console.log(`\n${label}: ${pass} PASS, ${fail} FAIL`);
     process.exit(fail ? 1 : 0);
 })();

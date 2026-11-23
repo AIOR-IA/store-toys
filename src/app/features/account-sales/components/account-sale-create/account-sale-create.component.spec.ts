@@ -8,6 +8,7 @@ import { ToastService } from '@core/services';
 import { Product } from '../../../products/product.model';
 import { ProductsService } from '../../../products/products.service';
 import { GiftCardsService } from '../../../gift-cards/gift-cards.service';
+import { SALE_DISCOUNT_OPTIONS_CENTS } from '../../../sales/sale-discount.const';
 import { AccountSale, AccountSalePayment } from '../../account-sale.model';
 import { AccountSaleReceiptService } from '../../account-sale-receipt.service';
 import { AccountSalesService } from '../../account-sales.service';
@@ -125,7 +126,7 @@ describe('AccountSaleCreateComponent', () => {
                     },
                 },
                 { provide: AccountSaleReceiptService, useValue: { print: (receiptPrint = jasmine.createSpy('print').and.returnValue(Promise.resolve())) } },
-                { provide: ToastService, useValue: { success: jasmine.createSpy(), error: jasmine.createSpy(), errorMessage: jasmine.createSpy() } },
+                { provide: ToastService, useValue: { success: jasmine.createSpy(), error: jasmine.createSpy(), errorMessage: jasmine.createSpy(), info: jasmine.createSpy() } },
             ],
         }).compileComponents();
 
@@ -336,5 +337,110 @@ describe('AccountSaleCreateComponent', () => {
         expect(component.successfulPayment()).not.toBeNull();
         await component.printReceipt();
         expect(receiptPrint).toHaveBeenCalledTimes(1);
+    });
+
+    // ---------- Rebaja/descuento en Ventas a Cuenta (plan §26.23) ----------
+    describe('Rebaja (prompt G13-G22)', () => {
+        it('G13. el selector de rebaja está visible en la pantalla', async () => {
+            await createComponent();
+            const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+            expect(text).toContain('app.sales.discount.label');
+        });
+
+        it('G14. valor por defecto: Sin rebaja (discountCents 0)', async () => {
+            await createComponent();
+            expect(component.discountCents()).toBe(0);
+            expect(component.appliedDiscountCents()).toBe(0);
+        });
+
+        it('G15. mismas opciones que Ventas (SALE_DISCOUNT_OPTIONS_CENTS, sin lista propia)', async () => {
+            await createComponent();
+            component.scanCode.set('MP000001');
+            component.onScanCode();
+            expect(component.discountOptions().map((o) => o.value)).toEqual([...SALE_DISCOUNT_OPTIONS_CENTS]);
+        });
+
+        it('G16/G17/G18. subtotal, rebaja aplicada y total descontado correctos', async () => {
+            await createComponent();
+            component.scanCode.set('MP000001'); // 10000 cents
+            component.onScanCode();
+            component.incrementQty(component.cartLines()[0]); // x2 => subtotal 20000
+
+            component.onDiscountChange(1000);
+
+            expect(component.subtotalCents()).toBe(20000); // G16
+            expect(component.appliedDiscountCents()).toBe(1000); // G17
+            expect(component.totalCents()).toBe(19000); // G18
+        });
+
+        it('G19. cambiar el carrito recalcula subtotal/total', async () => {
+            await createComponent();
+            component.scanCode.set('MP000001');
+            component.onScanCode();
+            component.incrementQty(component.cartLines()[0]); // subtotal 20000
+            component.onDiscountChange(1000);
+            expect(component.totalCents()).toBe(19000);
+
+            component.incrementQty(component.cartLines()[0]); // subtotal 30000
+            expect(component.subtotalCents()).toBe(30000);
+            expect(component.totalCents()).toBe(29000); // la misma rebaja sigue aplicando
+        });
+
+        it('G20. una rebaja que deja de caber en el nuevo subtotal se resetea a 0 y avisa (mismo patrón que el POS)', async () => {
+            await createComponent();
+            component.scanCode.set('MP000001');
+            component.onScanCode();
+            component.incrementQty(component.cartLines()[0]); // subtotal 20000
+            component.onDiscountChange(3000); // Bs 30, válida sobre 20000
+            fixture.detectChanges();
+            expect(component.appliedDiscountCents()).toBe(3000);
+
+            component.decrementQty(component.cartLines()[0]); // subtotal 10000: 3000 ya no aplica (no < 10000? sí < 10000 en realidad)
+            component.decrementQty(component.cartLines()[0]); // subtotal 0 (carrito vacío): la rebaja ya no puede caber
+            fixture.detectChanges();
+
+            expect(component.discountCents()).toBe(0);
+            const toast = TestBed.inject(ToastService) as unknown as { info: jasmine.Spy };
+            expect(toast.info).toHaveBeenCalledWith('app.sales.discount.resetByCart');
+        });
+
+        it('G21. el primer abono máximo usa el TOTAL descontado, nunca el subtotal', async () => {
+            await createComponent();
+            component.customerName.set('Juan Pérez');
+            component.scanCode.set('MP000001');
+            component.onScanCode();
+            component.incrementQty(component.cartLines()[0]); // subtotal 20000
+            component.onDiscountChange(1000); // total 19000
+
+            component.firstPaymentBs.set(195); // Bs 195 > Bs 190 (total descontado)
+            expect(component.firstPaymentValid()).toBeFalse();
+
+            component.firstPaymentBs.set(190); // exacto al total descontado
+            expect(component.firstPaymentValid()).toBeTrue();
+        });
+
+        it('G22. el payload de createAccountSale envía discountCents (la rebaja APLICADA, nunca la elegida si ya no cabe)', async () => {
+            await createComponent();
+            component.scanCode.set('MP000001');
+            component.onScanCode();
+            component.incrementQty(component.cartLines()[0]); // subtotal 20000
+            component.onDiscountChange(1000);
+            component.customerName.set('Juan Pérez');
+            component.firstPaymentBs.set(190);
+            fixture.detectChanges();
+            component.paymentControls!.setPaymentMethod('cash');
+            component.paymentControls!.cashReceivedBs.set(190);
+
+            await component.confirm();
+
+            expect(createAccountSale).toHaveBeenCalledWith(jasmine.objectContaining({ discountCents: 1000 }));
+        });
+
+        it('G22b. sin rebaja elegida, el payload envía discountCents: 0', async () => {
+            await createComponent();
+            setupValidState();
+            await component.confirm();
+            expect(createAccountSale).toHaveBeenCalledWith(jasmine.objectContaining({ discountCents: 0 }));
+        });
     });
 });

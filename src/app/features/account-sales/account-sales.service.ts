@@ -70,6 +70,8 @@ export interface CreateAccountSaleInput {
     accountSaleRequestId: string;
     customerName: string;
     items: CreateAccountSaleItemInput[];
+    /** Rebaja fija opcional (plan §26.23), misma contrato que `createSale`. 0 = sin rebaja. */
+    discountCents: number;
 }
 
 export interface CreateAccountSaleResult {

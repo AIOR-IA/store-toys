@@ -156,7 +156,42 @@
 
     <!-- Total y primer abono -->
     <div class="card p-4 flex flex-col gap-4">
-        <div class="flex justify-between items-center">
+        <div class="flex items-center justify-between">
+            <span>{{ "app.sales.cart.subtotal" | translate }}</span>
+            <span>{{ subtotalCents() | money }}</span>
+        </div>
+
+        <div class="flex items-center justify-between gap-4">
+            <label for="accountSaleDiscount">{{ "app.sales.discount.label" | translate }}</label>
+            <p-dropdown
+                inputId="accountSaleDiscount"
+                [options]="discountOptions()"
+                optionLabel="value"
+                optionValue="value"
+                optionDisabled="disabled"
+                appendTo="body"
+                styleClass="w-44"
+                [ngModel]="discountCents()"
+                (onChange)="onDiscountChange($event.value)"
+                [disabled]="!cartLines().length || !!createdAccountSale()"
+            >
+                <ng-template let-option pTemplate="selectedItem">
+                    @if (option.value === 0) { {{ "app.sales.discount.none" | translate }} } @else { {{ option.value | money }} }
+                </ng-template>
+                <ng-template let-option pTemplate="item">
+                    @if (option.value === 0) { {{ "app.sales.discount.none" | translate }} } @else { {{ option.value | money }} }
+                </ng-template>
+            </p-dropdown>
+        </div>
+
+        @if (appliedDiscountCents() > 0) {
+        <div class="flex items-center justify-between text-success">
+            <span>{{ "app.sales.discount.label" | translate }}</span>
+            <span>-{{ appliedDiscountCents() | money }}</span>
+        </div>
+        }
+
+        <div class="flex justify-between items-center border-t border-gray-200 pt-3">
             <span class="text-sm font-medium text-gray-600">{{ "app.accountSales.create.accountTotal" | translate }}</span>
             <span class="text-xl font-bold">{{ totalCents() | money }}</span>
         </div>
@@ -200,6 +235,10 @@
     <div class="card p-4 flex flex-col gap-2">
         <div class="text-sm font-semibold text-gray-700 mb-1">{{ "app.accountSales.create.summaryTitle" | translate }}</div>
         <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.customer" | translate }}</span><span>{{ customerName() || "—" }}</span></div>
+        @if (appliedDiscountCents() > 0) {
+        <div class="flex justify-between text-sm"><span>{{ "app.sales.cart.subtotal" | translate }}</span><span>{{ subtotalCents() | money }}</span></div>
+        <div class="flex justify-between text-sm"><span>{{ "app.sales.discount.label" | translate }}</span><span>-{{ appliedDiscountCents() | money }}</span></div>
+        }
         <div class="flex justify-between text-sm"><span>{{ "app.accountSales.create.accountTotal" | translate }}</span><span>{{ totalCents() | money }}</span></div>
         <div class="flex justify-between text-sm"><span>{{ "app.accountSales.create.firstPaymentLabel" | translate }}</span><span>{{ firstPaymentCents() | money }}</span></div>
         <div class="flex justify-between text-sm font-semibold"><span>{{ "app.accountSales.create.balanceAfterLabel" | translate }}</span><span>{{ balanceAfterCents() | money }}</span></div>

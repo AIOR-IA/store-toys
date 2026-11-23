@@ -100,12 +100,48 @@ describe('AccountPaymentControlsComponent', () => {
         await createComponent(30000);
         component.setPaymentMethod('cashQr');
         component.mixedQrBs.set(100);
+        component.mixedCashReceivedBs.set(200); // cubre exacto el tramo en efectivo (200)
         expect(component.mixedCashAppliedCents()).toBe(20000);
         expect(component.mixedValid()).toBeTrue();
         expect(component.canConfirm()).toBeTrue();
         expect(component.buildPayments()).toEqual([
             { method: 'cash', amountCents: 20000 },
             { method: 'qr', amountCents: 10000 },
+        ]);
+    });
+
+    // ---------- Efectivo + QR: resumen de 3 estados (ajuste visual/UX, mismo criterio que el POS) ----------
+    it('G35. Efectivo + QR: falta cobrar → amarillo, bloqueado', async () => {
+        await createComponent(2500); // objetivo Bs 25
+        component.setPaymentMethod('cashQr');
+        component.mixedQrBs.set(10); // QR Bs 10 → efectivo requerido Bs 15
+        component.mixedCashReceivedBs.set(10); // recibido Bs 10 < 15
+        expect(component.mixedCashFlow().severity).toBe('warning');
+        expect(component.mixedCashFlow().diffCents).toBe(500); // falta Bs 5
+        expect(component.canConfirm()).toBeFalse();
+    });
+
+    it('G36. Efectivo + QR: monto exacto → verde, confirma', async () => {
+        await createComponent(2500);
+        component.setPaymentMethod('cashQr');
+        component.mixedQrBs.set(10);
+        component.mixedCashReceivedBs.set(15); // exacto
+        expect(component.mixedCashFlow().severity).toBe('success');
+        expect(component.canConfirm()).toBeTrue();
+    });
+
+    it('G37. Efectivo + QR: hay cambio → azul, confirma igual que en Ventas', async () => {
+        await createComponent(2500);
+        component.setPaymentMethod('cashQr');
+        component.mixedQrBs.set(10);
+        component.mixedCashReceivedBs.set(30); // Bs 30 recibidos, requeridos Bs 15 → cambio Bs 15
+        expect(component.mixedCashFlow().severity).toBe('info');
+        expect(component.mixedCashFlow().diffCents).toBe(1500);
+        expect(component.canConfirm()).toBeTrue();
+        // El payload sigue enviando el monto APLICADO (1500), nunca lo recibido (3000).
+        expect(component.buildPayments()).toEqual([
+            { method: 'cash', amountCents: 1500 },
+            { method: 'qr', amountCents: 1000 },
         ]);
     });
 

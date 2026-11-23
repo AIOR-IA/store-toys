@@ -21,6 +21,7 @@ const baseAccountSale: AccountSale = {
         { kind: 'EXTRA', name: 'Oso de felpa', unitPriceCents: 50000, quantity: 1, subtotalCents: 50000 },
     ],
     subtotalCents: 150000,
+    discountCents: 0,
     totalCents: 150000,
     paidCents: 100000,
     balanceCents: 50000,
@@ -458,6 +459,25 @@ describe('AccountSaleDetailComponent', () => {
 
             expect(component.accountSale()!.status).toBe('CANCELLED');
             expect(component.canCancel()).toBeFalse();
+        });
+    });
+
+    describe('Rebaja (plan §26.23)', () => {
+        it('G24. con rebaja > 0, el detalle muestra subtotal/rebaja/total', async () => {
+            getAccountSale.and.returnValue(
+                of({ ...baseAccountSale, subtotalCents: 160000, discountCents: 10000, totalCents: 150000 }),
+            );
+            await createComponent();
+            const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+            expect(text).toContain('app.sales.cart.subtotal');
+            expect(text).toContain('app.sales.discount.label');
+        });
+
+        it('G24b. sin rebaja (discountCents 0), el detalle NO muestra el bloque subtotal/rebaja (patrón visual limpio)', async () => {
+            getAccountSale.and.returnValue(of({ ...baseAccountSale, discountCents: 0 }));
+            await createComponent();
+            const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+            expect(text).not.toContain('app.sales.discount.label');
         });
     });
 });

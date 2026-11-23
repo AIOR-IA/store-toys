@@ -65,10 +65,18 @@ export class AccountPaymentControlsComponent {
         const qr = this.mixedQrCents();
         return qr > 0 && qr < this.targetCents();
     });
-    readonly mixedChangeCents = computed(() => {
-        const received = toCents(this.mixedCashReceivedBs() ?? 0);
-        return Math.max(0, received - this.mixedCashAppliedCents());
-    });
+    /**
+     * Resumen de 3 estados del tramo en efectivo de «Efectivo + QR» (ajuste visual/UX,
+     * mismo criterio que el POS de Ventas — `SalesPosComponent.paymentSummary()`, caso
+     * `cashqr`): compara lo recibido en efectivo contra lo que ese tramo requiere
+     * (`mixedCashAppliedCents`, = `targetCents - qr`). Reutiliza `moneyFlowSummary`, la MISMA
+     * función pura que ya usan `cashFlow`/`qrFlow`/los complementos de Gift Card — nunca una
+     * segunda implementación. Matemáticamente equivalente a comparar
+     * `qrIngresado + efectivoRecibido` contra el monto objetivo completo.
+     */
+    readonly mixedCashFlow = computed<MoneyFlowResult>(() =>
+        moneyFlowSummary(toCents(this.mixedCashReceivedBs() ?? 0), this.mixedCashAppliedCents()),
+    );
 
     // --- Gift Card ---
     giftCardCodeInput = signal('');
@@ -99,7 +107,12 @@ export class AccountPaymentControlsComponent {
             case 'qr':
                 return this.qrFlow().severity === 'success';
             case 'cashQr':
-                return this.mixedValid();
+                // Corrección de inconsistencia (ajuste visual/UX): antes solo validaba el
+                // monto de QR — nunca confirmaba que el efectivo tecleado alcance para cubrir
+                // el tramo en efectivo. Ahora exige, igual que Efectivo puro/QR puro: QR en
+                // rango válido Y el tramo en efectivo cubierto (`success` exacto o `info`
+                // cambio — nunca `warning`, igual criterio que Ventas).
+                return this.mixedValid() && this.mixedCashFlow().severity !== 'warning';
             case 'giftcard': {
                 const gc = this.giftCard();
                 if (!gc || gc.status !== 'ACTIVE') return false;

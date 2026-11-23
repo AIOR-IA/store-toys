@@ -460,9 +460,30 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
   inventa una**: no se revierte caja histórica, no se devuelve dinero automáticamente. Decisión
   explícita, no un `TODO`.
 - **Inmutabilidad total tras crear la cuenta.** `items`/`quantities`/`priceCents`/
-  `totalCents` nunca se editan, ni siquiera con `paidCents === 0` — no existe
+  `totalCents`/`discountCents` nunca se editan, ni siquiera con `paidCents === 0` — no existe
   `editAccountSale`. Si hubo un error: cancelar (solo posible sin abonos) y crear una cuenta
   nueva.
+- **Rebaja fija opcional (ajuste posterior, plan §26.23) — igual semántica que la de Ventas**:
+  `accountSale.discountCents` se elige **SOLO al crear** (`createAccountSale`), reutilizando
+  tal cual `ALLOWED_DISCOUNT_CENTS`/`parseDiscountCents`/`applyDiscount` de
+  `functions/src/sale-discount.ts` (el mismo módulo que ya usa `createSale`, nunca duplicado)
+  y `SALE_DISCOUNT_OPTIONS_CENTS`/`isDiscountApplicable` de
+  `src/app/features/sales/sale-discount.const.ts` en el frontend. `subtotalCents` = suma de
+  items antes de rebaja; `totalCents = subtotalCents - discountCents`, **siempre recalculado
+  en servidor** — el cliente nunca decide el total, ni siquiera cuando lo envía. `paidCents`/
+  `balanceCents` operan SIEMPRE sobre `totalCents` ya descontado, nunca sobre `subtotalCents`.
+  La rebaja forma parte de la firma de idempotencia de `createAccountSale`: mismo
+  `accountSaleRequestId` + mismos items + rebaja DISTINTA → `failed-precondition` (es una
+  intención distinta, nunca el mismo retry). **La rebaja nunca es dinero**: no toca
+  `dailySummaries`/`dailySellerSummaries`/`getSellerCashbox`/`receivedTotals()` — solo abonos
+  cash/QR reales entran a caja, exactamente igual que sin rebaja. Sin rebajas en Reportes como
+  métrica nueva (decisión explícita de esta primera versión): solo vive en la propia
+  `AccountSale` y en su recibo. UI: mismo selector/opciones que `SalesPosComponent` (no una
+  lista independiente), en la pantalla de creación únicamente; el detalle y el primer recibo
+  muestran Subtotal/Rebaja/Total solo cuando `discountCents > 0` (patrón visual limpio, igual
+  que `SaleReceiptService`). `discountCents` es opcional/`?? 0` al leer
+  (`account-sale.converter.ts`) — sin backfill para las cuentas que existan antes de este
+  ajuste.
 - **Items**: mismo discriminated union `kind: 'PRODUCT' | 'EXTRA'` de Ventas — snapshot
   congelado (`productId`/`code`/`name`/`unitPriceCents`/`quantity`/`subtotalCents` para
   PRODUCT; `name`/`unitPriceCents`/`quantity`/`subtotalCents` para EXTRA, sin stock). Un
@@ -558,7 +579,9 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
   - **Primer abono detectado por invariante**, no por índice de UI:
     `payment.balanceBeforeCents === accountSale.totalCents` — válido porque
     `createAccountSale` siempre nace con `paidCents: 0` (Fase A) y `totalCents` nunca cambia
-    después (sin rebajas en V1). El primer recibo muestra la tabla completa de items; los
+    después de crear la cuenta — ni siquiera con la rebaja (ajuste posterior, plan §26.23):
+    la rebaja solo se elige AL crear, nunca después, así que el invariante sigue siendo
+    válido tal cual. El primer recibo muestra la tabla completa de items; los
     posteriores, una línea compacta ("Productos apartados: ...", sin el límite de 3 que sí
     tiene el listado).
   - **Límite auditado y documentado, no inventado**: `AccountSalePayment` nunca persiste
@@ -738,7 +761,10 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
 - **Siguiente paso:** resolver el bloqueo de la API key (plan §22.2), sembrar el primer
   admin a mano (§7.1 abajo), y verificar en vivo lo que la Fase 1 no pudo probar. Después:
   **FASE 2** — Usuarios, roles, guards y sidebar.
-- **Ventas a Cuenta — Fases A, B, C, D, E y F IMPLEMENTADAS (sin commit todavía).**
+- **Ventas a Cuenta — Fases A, B, C, D, E y F IMPLEMENTADAS, commiteadas (`230b1b8`),
+  pusheadas a `origin/master` y DESPLEGADAS a `mi-pimpollito-dev` (Rules, Indexes, las 4
+  Functions nuevas + `getSellerCashbox` actualizada, Hosting)** — smoke test de solo lectura
+  verificado en vivo, todavía SIN ninguna `AccountSale` real creada.
   `functions/src/account-sales.ts` (`createAccountSale`, `registerAccountPayment` —
   integrado con `dailySummaries`/`dailySellerSummaries` desde la Fase E —, `cancelAccountSale`,
   `deliverAccountSale` — ambos sin cambios desde la Fase A, la Fase F solo los expuso en
@@ -758,8 +784,23 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
   E36-E40 + specs de `ConfirmDeliverDialogComponent`/`ConfirmCancelAccountSaleDialogComponent`
   + bloque "FASE F" en `account-sale-detail.component.spec.ts` (F1-F25). Ver la sección
   *Ventas a Cuenta* arriba y plan §26. **Sin reembolsos, sin saldo a favor, sin edición de
-  cuenta** (decisiones de la primera versión, no pendientes). **Sin deploy** — sigue la
-  revisión integral A-F, luego commit/push/Rules/Indexes/Functions/Hosting/smoke test.
+  cuenta** (decisiones de la primera versión, no pendientes).
+- **Ajuste posterior — Rebaja/descuento en Ventas a Cuenta (plan §26.23), EN REVISIÓN, sin
+  commit/push/deploy todavía (detectado antes de la primera `AccountSale` real en staging).**
+  `createAccountSale` ahora acepta `discountCents` opcional, reutilizando tal cual
+  `ALLOWED_DISCOUNT_CENTS`/`parseDiscountCents`/`applyDiscount` de
+  `functions/src/sale-discount.ts` (el mismo módulo de `createSale`, sin tocarlo ni
+  duplicarlo) — `totalCents = subtotalCents - discountCents` siempre recalculado en
+  servidor, nunca confiado del cliente. Frontend: pantalla de creación gana el mismo
+  selector/opciones que `SalesPosComponent` (`SALE_DISCOUNT_OPTIONS_CENTS`/
+  `isDiscountApplicable`, sin lista propia); detalle y primer recibo muestran
+  Subtotal/Rebaja/Total solo cuando `discountCents > 0`. La rebaja se congela al crear —
+  nunca editable después — y nunca es dinero: no toca `dailySummaries`/
+  `dailySellerSummaries`/`getSellerCashbox`/Reportes. Tests nuevos G1-G34 (backend 93 PASS
+  total en `account-sales.harness.js`, frontend en los specs de creación/detalle/recibo/
+  reports). Ver el detalle completo arriba (sección *Ventas a Cuenta*, bullet de rebaja) y
+  plan §26.23. **Sin deploy todavía** — pendiente de revisión antes de un nuevo
+  commit/push/deploy sobre lo ya desplegado en staging.
 
 ## Comandos
 

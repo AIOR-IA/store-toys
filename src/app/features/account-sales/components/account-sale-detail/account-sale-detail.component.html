@@ -56,6 +56,12 @@
         <div class="text-sm font-semibold text-gray-700 mb-3">
             {{ "app.accountSales.detail.financialTitle" | translate }}
         </div>
+        @if (accountSale()!.discountCents > 0) {
+        <div class="flex flex-col gap-1 mb-3 text-sm">
+            <div class="flex justify-between"><span class="text-gray-500">{{ "app.sales.cart.subtotal" | translate }}</span><span>{{ accountSale()!.subtotalCents | money }}</span></div>
+            <div class="flex justify-between text-success"><span>{{ "app.sales.discount.label" | translate }}</span><span>-{{ accountSale()!.discountCents | money }}</span></div>
+        </div>
+        }
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="rounded-lg border border-gray-200 px-4 py-3">
                 <div class="text-xs text-gray-500 uppercase font-medium">

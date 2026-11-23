@@ -5451,8 +5451,9 @@ interface AccountSale {
 
   items: SaleItem[];          // MISMO discriminated union kind:'PRODUCT'|'EXTRA' de sale.model.ts
 
-  subtotalCents: number;
-  totalCents: number;         // = subtotalCents en esta fase (sin rebajas, ver §26.13)
+  subtotalCents: number;      // suma de items antes de rebaja
+  discountCents: number;      // rebaja fija opcional, SOLO al crear (ajuste posterior, §26.23)
+  totalCents: number;         // = subtotalCents - discountCents, SIEMPRE recalculado en servidor
 
   paidCents: number;          // snapshot acumulado
   balanceCents: number;       // totalCents - paidCents, snapshot
@@ -5538,8 +5539,9 @@ financiera a ciegas.
 
 ### 26.8 Inmutabilidad
 
-Después de crear una cuenta: `items`/`quantities`/`priceCents`/`totalCents` **nunca** se
-editan, ni siquiera con `paidCents === 0` todavía. No existe `editAccountSale`. Si hubo un
+Después de crear una cuenta: `items`/`quantities`/`priceCents`/`totalCents`/`discountCents`
+(ajuste posterior, §26.23) **nunca** se editan, ni siquiera con `paidCents === 0` todavía. No
+existe `editAccountSale`. Si hubo un
 error al crearla, la única corrección es cancelar (solo posible sin abonos, §26.7) y crear una
 cuenta nueva — mismo principio de "la venta/el ciclo son snapshots inmutables" que ya aplica
 en Ventas y Gift Cards.
@@ -5958,6 +5960,128 @@ cuenta, recibo de entrega — ninguno tiene precedente en el sistema y no se inv
 Y, sobre todo, cualquier `deploy`: la Fase F completa la funcionalidad del módulo, pero el
 plan sigue exigiendo una revisión integral A-F antes de commit/push/Rules/Indexes/
 Functions/Hosting/smoke test.
+
+### 26.23 Rebaja/descuento (ajuste posterior a la Fase F, detectado antes del primer uso real)
+
+Ventas a Cuenta quedó desplegado en staging (commit `230b1b8`) sin la rebaja fija que ya
+existe en Ventas normales — una brecha funcional detectada antes de crear la primera
+`AccountSale` real. Este ajuste la agrega con **exactamente la misma semántica y las mismas
+opciones** que `createSale`, nunca una reinvención.
+
+**Auditoría previa (obligatoria antes de tocar nada):** la rebaja de Ventas vive en 4
+archivos — `src/app/features/sales/sale-discount.const.ts` (`SALE_DISCOUNT_OPTIONS_CENTS =
+[0, 500, 1000, 1500, 2000, 2500, 3000]`, `MAX_SALE_DISCOUNT_CENTS = 3000`,
+`isDiscountApplicable(discountCents, subtotalCents)`, función pura sin ningún estado),
+`functions/src/sale-discount.ts` (`ALLOWED_DISCOUNT_CENTS` — la MISMA lista, espejada a
+propósito —, `parseDiscountCents(value)` que valida la forma y devuelve `0` si el campo
+viene ausente, `applyDiscount(subtotalCents, discountCents)` que calcula
+`subtotalCents - discountCents` y rechaza con `failed-precondition` si la rebaja es `>=` el
+subtotal), `SalesPosComponent` (signal `discountCents`, computed `appliedDiscountCents`/
+`discountOptions`/`totalCents`, un `effect()` en el constructor que resetea la rebaja a 0 y
+avisa con un toast si el carrito cambia y deja de aplicar) y `SaleReceiptService`
+(`buildTotalsBlock`: imprime subtotal/rebaja/total SOLO si `discountCents > 0`, si no solo
+imprime "Total" — patrón visual deliberadamente más limpio). **Ninguno de estos 4 archivos se
+modificó**: todo se reutiliza por import directo.
+
+**Semántica en `AccountSale` (idéntica a `Sale`):** `subtotalCents` = suma de items antes de
+rebaja (sin cambios, ya existía); `discountCents` (NUEVO) = rebaja elegida, SOLO al crear;
+`totalCents = subtotalCents - discountCents`, siempre recalculado en el servidor dentro de
+`createAccountSale` — nunca en la Fase A era literal `totalCents = subtotalCents` ("sin
+rebajas en esta fase"), ahora es `applyDiscount(subtotalCents, discountCents)`. `paidCents`/
+`balanceCents` siguen operando EXCLUSIVAMENTE sobre este `totalCents` ya descontado — ni
+`registerAccountPayment` ni ninguna otra Function necesitó cambiar, porque ya trabajaban
+sobre `accountSale.balanceCents`/`totalCents` tal cual estuvieran, sin volver a calcular nada
+contra `subtotalCents`.
+
+**Inmutabilidad reafirmada (§26.8):** la rebaja se elige EXCLUSIVAMENTE en `createAccountSale`
+— no existe (ni existirá en esta versión) ningún `editAccountSale`, y
+`registerAccountPayment`/`cancelAccountSale`/`deliverAccountSale` nunca leen ni escriben
+`discountCents`. Un error de rebaja solo se corrige cancelando (sin abonos) y creando una
+cuenta nueva — mismo mecanismo que cualquier otro error del carrito.
+
+**Backend autoritativo, confirmado por los tests G1-G12/G31-G33**: el cliente nunca decide
+`totalCents` — `createAccountSale` lo recalcula siempre
+(`assertSafeIntegerCents(applyDiscount(subtotalCents, discountCents), ...)`), ignorando
+cualquier `totalCents` falso que llegue en el payload (test G8). `discountCents` pasa por
+`parseDiscountCents` (forma: entero seguro, de la lista cerrada o ausente → rechaza negativos,
+decimales y valores fuera de lista con `invalid-argument`) y luego por `applyDiscount`
+(rechaza con `failed-precondition` si `discountCents >= subtotalCents`, nunca deja el total en
+0 o negativo).
+
+**Idempotencia (plan §26.12, extendida)**: `discountCents` se agregó a `itemsSignature` (la
+firma que `accountSaleRequests/{requestId}` compara en un retry) — mismo `requestId` +
+mismos items + MISMA rebaja → idempotente (test G9); mismo `requestId` + mismos items + rebaja
+DISTINTA → `failed-precondition`, una intención distinta nunca se trata como el mismo retry
+(test G10).
+
+**Dinero: la rebaja nunca lo es (plan §26.24/§26.12/§26.21, reafirmado).** Igual que crear una
+`AccountSale` nunca fue ingreso, aplicar una rebaja tampoco lo es ni lo resta — simplemente
+cambia el total contractual de la cuenta. `registerAccountPayment` no tiene ningún cambio en
+su integración financiera: sigue escribiendo únicamente `accountSalePayments*Cents` con el
+monto REAL del abono (nunca el subtotal, nunca el total, nunca la rebaja) — confirmado por los
+tests G31 (crear con rebaja no toca `dailySummaries`), G32 (solo el abono real entra, nunca el
+total/subtotal/rebaja) y G33 (`dailySellerSummaries` del cobrador suma exactamente el abono
+real). `receivedTotals()` (frontend) no ganó ningún término nuevo — no existe ningún campo de
+rebaja de Account Sales en `dailySummaries`, así que no hay nada que excluir a propósito (test
+G34, frontend).
+
+**Reportes: sin cambio nuevo, decisión explícita de esta primera versión.** La sección
+"Abonos Ventas a Cuenta" sigue mostrando únicamente abonos reales; no se agrega ninguna
+tarjeta/métrica de rebajas de Account Sales en Reportes — `discountCents` vive solo dentro de
+cada `AccountSale` y de su recibo.
+
+**UI:**
+- **Creación** (`/ventas-a-cuenta/nueva`): gana el bloque Subtotal / Rebaja [selector] / Total,
+  mismo diseño que `SalesPosComponent` — mismas opciones (`SALE_DISCOUNT_OPTIONS_CENTS`,
+  importadas tal cual, nunca una lista independiente), mismo patrón de reseteo si el carrito
+  cambia y la rebaja deja de caber (mismo `effect()`, mismo toast
+  `app.sales.discount.resetByCart`, reutilizado). El payload de `createAccountSale` envía
+  `discountCents` (la rebaja APLICADA, nunca la elegida si ya no cabe). El monto máximo del
+  primer abono sigue siendo el total — ahora correctamente el total YA descontado, sin ningún
+  cambio de código en la validación (`firstPaymentValid`/`balanceAfterCents` ya operaban sobre
+  el `totalCents` del componente, que ahora simplemente representa el valor correcto).
+- **Listado**: sin cambios — la columna "Total" ya leía `row.totalCents`, que ahora el
+  servidor calcula ya descontado.
+- **Detalle**: gana Subtotal/Rebaja antes del grid de Total/Pagado/Saldo, visible SOLO cuando
+  `discountCents > 0` (mismo patrón "visual más limpio" que el recibo).
+- **Recibo** (`AccountSaleReceiptService`): el PRIMER recibo (`isFirstAccountSalePayment`, sin
+  cambios en su criterio — sigue siendo válido porque la rebaja nunca cambia después de crear)
+  gana las filas Subtotal/Rebaja antes de "Total de la compra", solo si `discountCents > 0`.
+  Los recibos posteriores no repiten subtotal/rebaja (siguen con el formato compacto de
+  siempre); sus cálculos de `previousPaidCents`/`totalPaidAfterCents`
+  (`account-sale-receipt.util.ts`, SIN CAMBIOS) ya usaban `accountSale.totalCents` — ahora ese
+  campo simplemente llega correctamente descontado desde el backend, sin que el helper puro
+  necesitara saber nada sobre rebajas. El recibo final sigue diciendo "PAGO COMPLETADO" +
+  "PRODUCTOS LISTOS PARA ENTREGA", con `totalPaid` igual al total YA descontado.
+- **Cancelación/Entrega**: sin cambios de comportamiento — `discountCents` nunca afecta stock
+  ni la transición de estados; confirmado por los mismos tests de stock ya existentes (G11/G12
+  reconfirman que cancelar restaura stock igual con o sin rebaja).
+
+**Modelo/converter:** `AccountSale.discountCents: number` (nuevo campo, requerido en el tipo
+— toda cuenta creada desde este ajuste lo trae). `account-sale.converter.ts` lo lee con
+`?? 0` por robustez de compatibilidad futura (mismo criterio que `giftCardTopUpsCents`) —
+aunque staging todavía no tiene ninguna `AccountSale` real, así que no hay ningún documento
+que de verdad necesite ese fallback hoy. **Sin backfill, ni falta hace**: no existe ningún
+documento `accountSales` real todavía.
+
+**Tests**: `tests/functions/account-sales.harness.js` G1-G12 (creación con/sin rebaja,
+validación de forma y límites, idempotencia con rebaja, stock) + G31-G33 (financiero) → 93
+PASS total (78 previos + 15 nuevos). Frontend: specs de `AccountSaleCreateComponent` (G13-G22,
+selector/opciones/subtotal/rebaja/total/recálculo/reseteo/payload),
+`AccountSaleDetailComponent` (G24, bloque visible solo con rebaja),
+`AccountSaleReceiptService` (G25-G30, subtotal/rebaja/total en el primer recibo, saldo
+correcto, regresión sin rebaja, recibo final) y `reports.service.spec.ts` (G34). Regresión
+completa sin hallazgos: 547 tests de Functions (`sales` 402 + `giftcard-issues` 21 +
+`daily-seller-summary` 31 + `account-sales` 93) y 697/698 de Angular (la única falla,
+`app.component.spec.ts`, sigue siendo la misma pre-existente y ajena, documentada desde la
+Fase E).
+
+**No se tocó, a propósito**: `SalesPosComponent`, `createSale`, `SaleReceiptService` — la
+funcionalidad de rebajas de Ventas normales queda exactamente igual, verificado por su propia
+suite de specs/harness sin ningún cambio de expectativa.
+
+**Pendiente, explícito**: este ajuste está en revisión — **sin commit, sin push, sin deploy**
+todavía sobre lo ya desplegado en staging (commit `230b1b8`).
 
 ## Cierre
 

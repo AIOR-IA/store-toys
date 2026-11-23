@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DropdownModule } from 'primeng/dropdown';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -19,6 +20,7 @@ import {
     AddedExtra,
 } from '../../../sales/components/add-extra-dialog/add-extra-dialog.component';
 import { SaleCartLine } from '../../../sales/sale.model';
+import { SALE_DISCOUNT_OPTIONS_CENTS, isDiscountApplicable } from '../../../sales/sale-discount.const';
 import { describeAccountSalesError } from '../../account-sales-error.util';
 import { AccountSale, AccountSalePayment } from '../../account-sale.model';
 import { AccountSaleReceiptService } from '../../account-sale-receipt.service';
@@ -57,6 +59,7 @@ let localExtraSeq = 0;
         InputTextModule,
         InputNumberModule,
         TableModule,
+        DropdownModule,
         TranslateModule,
         MoneyPipe,
         TitleBarComponent,
@@ -83,6 +86,12 @@ export class AccountSaleCreateComponent {
     cartLines = signal<SaleCartLine[]>([]);
     extraDialogVisible = signal(false);
     firstPaymentBs = signal<number | null>(null);
+    /**
+     * Rebaja fija opcional (plan §26.23) — SOLO se elige aquí, al crear; nunca editable
+     * después (prompt §4). Mismas opciones/semántica que `SalesPosComponent` (reutiliza
+     * `SALE_DISCOUNT_OPTIONS_CENTS`/`isDiscountApplicable` tal cual, nunca duplicadas).
+     */
+    discountCents = signal(0);
 
     submitting = signal(false);
     submitAttempted = signal(false);
@@ -101,9 +110,24 @@ export class AccountSaleCreateComponent {
     private requestId: string | null = null;
     private paymentId: string | null = null;
 
-    readonly totalCents = computed(() =>
+    /** Suma de items ANTES de la rebaja (prompt §3) — mismo nombre/semántica que en Ventas. */
+    readonly subtotalCents = computed(() =>
         this.cartLines().reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0),
     );
+    /** La rebaja realmente aplicada: 0 si la elegida dejó de caber en el subtotal actual
+     * (el `effect` del constructor además la reinicia y avisa — nunca en silencio). */
+    readonly appliedDiscountCents = computed(() =>
+        isDiscountApplicable(this.discountCents(), this.subtotalCents()) ? this.discountCents() : 0,
+    );
+    /** Solo las rebajas permitidas; mismo criterio que `SalesPosComponent.discountOptions`. */
+    readonly discountOptions = computed(() =>
+        SALE_DISCOUNT_OPTIONS_CENTS.map((value) => ({
+            value,
+            disabled: !isDiscountApplicable(value, this.subtotalCents()),
+        })),
+    );
+    /** Total FINAL de la cuenta (prompt §3): subtotal - rebaja. Nunca el subtotal crudo. */
+    readonly totalCents = computed(() => this.subtotalCents() - this.appliedDiscountCents());
     readonly firstPaymentCents = computed(() => toCents(this.firstPaymentBs() ?? 0));
     readonly balanceAfterCents = computed(() => Math.max(0, this.totalCents() - this.firstPaymentCents()));
 
@@ -126,6 +150,24 @@ export class AccountSaleCreateComponent {
     readonly confirmLabel = computed(() =>
         this.createdAccountSale() ? 'app.accountSales.create.retryPayment' : 'app.accountSales.create.confirm',
     );
+
+    constructor() {
+        // Si el carrito cambia y la rebaja elegida deja de aplicar al nuevo subtotal, se
+        // reinicia a "Sin rebaja" y se avisa — mismo comportamiento que `SalesPosComponent`
+        // (prompt §22), nunca una cuenta creada en silencio con otro total del que el
+        // vendedor vio al elegir la rebaja.
+        effect(() => {
+            const discount = this.discountCents();
+            if (discount > 0 && !isDiscountApplicable(discount, this.subtotalCents())) {
+                untracked(() => this.discountCents.set(0));
+                this.toast.info('app.sales.discount.resetByCart');
+            }
+        });
+    }
+
+    onDiscountChange(discountCents: number): void {
+        this.discountCents.set(discountCents);
+    }
 
     onScanCode(): void {
         const code = this.scanCode().trim();
@@ -216,6 +258,7 @@ export class AccountSaleCreateComponent {
                         accountSaleRequestId: requestId,
                         customerName: this.customerName().trim(),
                         items: this.buildItemsPayload(),
+                        discountCents: this.appliedDiscountCents(),
                     }),
                 );
                 sale = result;

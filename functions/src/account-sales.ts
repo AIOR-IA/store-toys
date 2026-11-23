@@ -6,6 +6,7 @@ import { dateKeys } from './date-keys';
 import { normalize } from './normalize';
 import { resolveGiftCardBalance, resolveGiftCardBalanceRevision } from './giftcards';
 import { applySellerSummaryDelta, dailySellerSummaryRef } from './daily-seller-summary';
+import { applyDiscount, parseDiscountCents } from './sale-discount';
 
 /**
  * Cloud Functions de Ventas a Cuenta (nuevo módulo, docs/architecture/mi-pimpollito-plan.md
@@ -56,6 +57,11 @@ interface CreateAccountSaleData {
     accountSaleRequestId: string;
     customerName: string;
     items: AccountSaleItemInput[];
+    // Rebaja fija opcional (plan §26.23, igual semántica que `createSale`,
+    // `functions/src/sale-discount.ts`). Ausente = sin rebaja. El servidor
+    // nunca confía en un `totalCents` enviado por el cliente: siempre lo
+    // recalcula como `subtotalCents - discountCents`.
+    discountCents?: number;
 }
 
 interface AccountPaymentInput {
@@ -317,6 +323,15 @@ function writeAccountSaleCodeCounter(
  * sobre un ID pre-generado como único mecanismo), aquí el ID del recurso final (el código AC)
  * lo decide el SERVIDOR, así que la idempotencia necesita su propio ledger de intención
  * (`accountSaleRequests/{accountSaleRequestId}`), mismo patrón que `topUpGiftCard`.
+ *
+ * Rebaja fija opcional (plan §26.23, ajuste posterior a la Fase A — ya NO es "sin rebajas"):
+ * solo se puede elegir AQUÍ, al crear — `registerAccountPayment`/`cancelAccountSale`/
+ * `deliverAccountSale` nunca la tocan, y no existe ningún `editAccountSale`.
+ * `totalCents = subtotalCents - discountCents` SIEMPRE se calcula en servidor
+ * (`applyDiscount`/`parseDiscountCents`, reutilizados tal cual de `sale-discount.ts`, el mismo
+ * módulo que ya usa `createSale` — nunca duplicados); el cliente nunca decide el total. La
+ * rebaja nunca es dinero: no toca `dailySummaries`/`dailySellerSummaries` (eso sigue siendo
+ * exclusivo de los abonos reales, plan §26.21).
  */
 export const createAccountSale = onCall<CreateAccountSaleData>({ region: REGION }, async (request) => {
     const staffSnap = await assertStaffRole(request.auth);
@@ -328,6 +343,10 @@ export const createAccountSale = onCall<CreateAccountSaleData>({ region: REGION 
     const { products: productItems, extras: extraItems } = validateAccountSaleItemsShape(
         request.data.items,
     );
+    // Rebaja (plan §26.23): misma lista cerrada y misma validación de FORMA que `createSale`
+    // (`parseDiscountCents`, reutilizada sin duplicar) — todavía no se valida contra el
+    // subtotal (eso exige haber recalculado los precios reales, más abajo).
+    const discountCents = parseDiscountCents(request.data.discountCents);
 
     const settingsSnap = await db.doc('settings/app').get();
     const allowSaleWithoutStock = settingsSnap.get('allowSaleWithoutStock') !== false;
@@ -336,12 +355,15 @@ export const createAccountSale = onCall<CreateAccountSaleData>({ region: REGION 
     const requestRef = db.doc(`accountSaleRequests/${requestId}`);
     const productRefs = productItems.map((item) => db.doc(`products/${item.productId}`));
 
-    // Firma determinística de la intención (plan §26.12): `productItems` ya viene fusionado
-    // por `productId` desde `validateAccountSaleItemsShape`, así que dos envíos equivalentes
-    // del mismo carrito producen SIEMPRE la misma firma, sin importar el orden original.
+    // Firma determinística de la intención (plan §26.12/§26.23): `productItems` ya viene
+    // fusionado por `productId` desde `validateAccountSaleItemsShape`, así que dos envíos
+    // equivalentes del mismo carrito producen SIEMPRE la misma firma, sin importar el orden
+    // original. `discountCents` forma parte de la intención: el mismo requestId con los
+    // mismos items pero otra rebaja es una intención DISTINTA, nunca el mismo retry.
     const itemsSignature = JSON.stringify({
         products: productItems.map((p) => [p.productId, p.quantity]),
         extras: extraItems.map((e) => [e.name, e.unitPriceCents, e.quantity]),
+        discountCents,
     });
 
     const result = await db.runTransaction(async (tx) => {
@@ -423,8 +445,13 @@ export const createAccountSale = onCall<CreateAccountSaleData>({ region: REGION 
             allItems.reduce((sum, item) => sum + item.subtotalCents, 0),
             'accountSale.subtotalCents',
         );
-        // Sin rebajas en esta fase (plan §26, decisión de no extenderlas todavía).
-        const totalCents = subtotalCents;
+        // Rebaja fija opcional (plan §26.23): misma función que `createSale`
+        // (`applyDiscount`, reutilizada sin duplicar) — nunca deja el total en 0 o negativo,
+        // y el total SIEMPRE se recalcula aquí, nunca se confía en nada enviado por Angular.
+        const totalCents = assertSafeIntegerCents(
+            applyDiscount(subtotalCents, discountCents),
+            'accountSale.totalCents',
+        );
 
         const { code, counterRef, counterExists, finalSeq } = await reserveAccountSaleCode(tx);
         const { dateKey, monthKey, year } = dateKeys(new Date(), timezone);
@@ -437,6 +464,7 @@ export const createAccountSale = onCall<CreateAccountSaleData>({ region: REGION 
             customerNameLower: normalize(customerName),
             items: allItems,
             subtotalCents,
+            discountCents,
             totalCents,
             paidCents: 0,
             balanceCents: totalCents,

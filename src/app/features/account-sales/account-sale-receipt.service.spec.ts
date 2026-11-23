@@ -324,4 +324,41 @@ describe('AccountSaleReceiptService', () => {
         expect(text).not.toContain('app.sales.payment.received');
         expect(text).not.toContain('app.sales.payment.change');
     });
+
+    // ---------- Rebaja/descuento en Ventas a Cuenta (plan §26.23) ----------
+    describe('Rebaja (prompt G25-G30)', () => {
+        // Bs 285 subtotal, Bs 10 rebaja, Bs 275 total — mismo ejemplo del prompt.
+        const discountedSale = (overrides: Partial<AccountSale> = {}) =>
+            baseSale({ subtotalCents: 28500, discountCents: 1000, totalCents: 27500, balanceCents: 27500, ...overrides });
+
+        it('G25/G26/G27. el primer recibo muestra subtotal, rebaja y el total YA descontado', async () => {
+            const first = basePayment({ balanceBeforeCents: 27500, balanceAfterCents: 17500, amountCents: 10000 });
+            const text = await run(discountedSale(), first);
+            expect(text).toContain('app.sales.cart.subtotal');
+            expect(text).toContain(money(28500)); // G25 subtotal
+            expect(text).toContain('app.sales.discount.label');
+            expect(text).toContain(money(1000)); // G26 rebaja
+            expect(text).toContain('app.accountSales.receipt.totalPurchase');
+            expect(text).toContain(money(27500)); // G27 total de la compra YA descontado
+        });
+
+        it('G28. el saldo del primer recibo usa el total descontado (27500), nunca el subtotal (28500)', async () => {
+            const first = basePayment({ balanceBeforeCents: 27500, balanceAfterCents: 17500, amountCents: 10000 });
+            const text = await run(discountedSale(), first);
+            expect(text).toContain(money(17500)); // balance = 27500 - 10000
+        });
+
+        it('G29. un recibo SIN rebaja (discountCents 0) sigue sin mostrar las filas de subtotal/rebaja (regresión)', async () => {
+            const text = await run(baseSale(), basePayment());
+            expect(text).not.toContain('app.sales.discount.label');
+        });
+
+        it('G30. el recibo final: totalPaid === total descontado cuando el saldo llega a 0', async () => {
+            const final = basePayment({ balanceBeforeCents: 17500, balanceAfterCents: 0, amountCents: 17500 });
+            const text = await run(discountedSale({ paidCents: 27500 }), final);
+            expect(text).toContain('app.accountSales.receipt.completeTitle');
+            expect(text).toContain('app.accountSales.receipt.totalPaid');
+            expect(text).toContain(money(27500)); // totalPaidAfter = totalCents(27500) - balanceAfter(0)
+        });
+    });
 });

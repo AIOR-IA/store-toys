@@ -16,6 +16,7 @@ const sale: AccountSale = {
     customerNameLower: 'juan perez',
     items: [],
     subtotalCents: 150000,
+    discountCents: 0,
     totalCents: 150000,
     paidCents: 100000,
     balanceCents: 50000,

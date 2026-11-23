@@ -17,6 +17,7 @@ const paidSale: AccountSale = {
         { kind: 'EXTRA', name: 'Oso de felpa', unitPriceCents: 50000, quantity: 1, subtotalCents: 50000 },
     ],
     subtotalCents: 150000,
+    discountCents: 0,
     totalCents: 150000,
     paidCents: 150000,
     balanceCents: 0,

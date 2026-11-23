@@ -219,6 +219,12 @@ export class AccountSaleReceiptService {
         }
 
         content.push(line);
+        // Subtotal/Rebaja (plan §26.23, prompt §16): SOLO en el primer recibo y SOLO si
+        // hubo rebaja — mismo patrón visual "más limpio" que `SaleReceiptService`
+        // (`buildTotalsBlock`), que tampoco imprime la fila de rebaja cuando es 0. Los
+        // posteriores no la repiten (prompt §17): sus balances ya usan `accountSale.totalCents`
+        // (descontado), nunca `subtotalCents`.
+        const showDiscountRows = isFirst && accountSale.discountCents > 0;
         content.push({
             margin: [0, 10, 0, 0],
             columns: [
@@ -226,6 +232,12 @@ export class AccountSaleReceiptService {
                 {
                     width: 220,
                     stack: [
+                        ...(showDiscountRows
+                            ? [
+                                  this.row(this.translate.instant('app.sales.cart.subtotal'), this.money(accountSale.subtotalCents)),
+                                  this.row(this.translate.instant('app.sales.discount.label'), `-${this.money(accountSale.discountCents)}`),
+                              ]
+                            : []),
                         this.row(
                             isFirst ? this.t('totalPurchase') : this.t('previousPaid'),
                             this.money(isFirst ? accountSale.totalCents : previousPaid),

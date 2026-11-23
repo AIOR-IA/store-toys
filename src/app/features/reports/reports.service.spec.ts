@@ -471,3 +471,53 @@ describe('buildTopConcepts — tabla agregada Products + Extras', () => {
         expect(buildTopConcepts({ products: {}, extras: {} })).toEqual([]);
     });
 });
+
+/**
+ * Rebaja de Ventas a Cuenta (plan §26.23, prompt G34): `AccountSale.discountCents` vive
+ * EXCLUSIVAMENTE en el documento de la cuenta — nunca se escribe ningún campo relacionado en
+ * `dailySummaries` (confirmado en `functions/src/account-sales.ts`: `registerAccountPayment`
+ * solo agrega `accountSalePayments*Cents`, nunca nada de `discountCents`). Por lo tanto
+ * `receivedTotals()` no tiene — ni necesita — ningún término para "descontar" la rebaja: un
+ * abono grande en una cuenta con mucha rebaja sigue sumando EXACTAMENTE su monto real
+ * (cash/qr), igual que si la cuenta no hubiera tenido ninguna rebaja.
+ */
+describe('receivedTotals — la rebaja de Ventas a Cuenta nunca entra (plan §26.23, G34)', () => {
+    const summary = (o: Partial<DailySummary>): DailySummary =>
+        ({
+            dateKey: '2026-09-01',
+            monthKey: '2026-09',
+            year: 2026,
+            salesCount: 0,
+            itemsCount: 0,
+            totalCents: 0,
+            discountCents: 0,
+            cashCents: 0,
+            qrCents: 0,
+            giftCardCents: 0,
+            giftCardsIssuedCents: 0,
+            giftCardForfeitedCents: 0,
+            giftCardIssuesCashCents: 0,
+            giftCardIssuesQrCents: 0,
+            giftCardTopUpsCents: 0,
+            giftCardTopUpsCashCents: 0,
+            giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0,
+            accountSalePaymentsCashCents: 0,
+            accountSalePaymentsQrCents: 0,
+            accountSalePaymentsGiftCardCents: 0,
+            products: {},
+            extras: {},
+            ...o,
+        }) as DailySummary;
+
+    it('G34. un abono real de una cuenta con rebaja grande suma igual que uno de una cuenta sin rebaja', () => {
+        // La cuenta tenía subtotal 28500 y rebaja 1000 (total 27500) — pero eso vive en
+        // `accountSales/{code}`, nunca en `dailySummaries`. Lo único que llega aquí es el
+        // abono real ya aplicado (10000 cash), exactamente como con cualquier otra cuenta.
+        const withAbono = mergeDailySummaries([
+            summary({ cashCents: 5000, accountSalePaymentsCashCents: 10000 }),
+        ]);
+        const r = receivedTotals(withAbono);
+        expect(r.cashCents).toBe(15000); // 5000 (ventas) + 10000 (abono) = 15000 centavos
+    });
+});

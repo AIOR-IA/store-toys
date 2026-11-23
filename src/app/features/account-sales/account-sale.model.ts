@@ -25,8 +25,15 @@ export interface AccountSale {
 
     items: SaleItem[]; // snapshot congelado, mismo tipo que Sale.items
 
-    subtotalCents: number;
-    totalCents: number; // = subtotalCents en esta fase (sin rebajas, plan §26)
+    subtotalCents: number; // suma de items antes de rebaja
+    /**
+     * Rebaja fija opcional (plan §26.23, ajuste posterior — ya NO "sin rebajas"), igual
+     * semántica que `Sale.discountCents`: solo se elige al CREAR, congelada para siempre
+     * después — no existe `editAccountSale`. Opcional/`?? 0` al leer (`account-sale.converter.ts`):
+     * una `AccountSale` anterior a este ajuste no tiene el campo, se interpreta como sin rebaja.
+     */
+    discountCents: number;
+    totalCents: number; // = subtotalCents - discountCents (recalculado SIEMPRE en servidor)
 
     paidCents: number; // snapshot autoritativo — NUNCA sumar accountSalePayments en el cliente
     balanceCents: number; // snapshot autoritativo — ídem

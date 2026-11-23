@@ -17,6 +17,7 @@ const pendingNoPayments: AccountSale = {
         { kind: 'EXTRA', name: 'Oso de felpa', unitPriceCents: 50000, quantity: 1, subtotalCents: 50000 },
     ],
     subtotalCents: 150000,
+    discountCents: 0,
     totalCents: 150000,
     paidCents: 0,
     balanceCents: 150000,
