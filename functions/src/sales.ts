@@ -852,6 +852,7 @@ export const createSale = onCall<CreateSaleData>({ region: REGION }, async (requ
                 dateKey,
                 sellerId: request.auth!.uid,
                 sellerName,
+                source: 'sales',
                 cashDeltaCents: cashCents,
                 qrDeltaCents: qrCents,
             });
@@ -1342,6 +1343,7 @@ export const cancelSale = onCall<CancelSaleData>({ region: REGION }, async (requ
                 dateKey,
                 sellerId: originalSellerId,
                 sellerName: originalSellerName,
+                source: 'sales',
                 cashDeltaCents: -saleCashCents,
                 qrDeltaCents: -saleQrCents,
             });

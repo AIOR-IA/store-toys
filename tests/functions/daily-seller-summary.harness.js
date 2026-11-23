@@ -338,6 +338,83 @@ const check = (name, cond, extra = '') => {
     check('E26. documento histórico (anterior a Fase C/E, sin ninguno de los campos nuevos) sigue funcionando: 150, sin error',
         r.ok && r.value.cashCents === 15000 && r.value.qrCents === 0, JSON.stringify(r));
 
+    // ---------- Desglose de caja por origen (Historial de Ventas, ajuste posterior) ----------
+    console.log('\nHIST1-HIST2. createSale/cancelSale actualizan y revierten el breakdown "sales"');
+    reset();
+    r = await outcome(call(createSale, 'mariela', { saleId: 'H1', items: bear2, payments: [{ method: 'cash', amountCents: 10000 }, { method: 'qr', amountCents: 5000 }] }));
+    check('HIST1. createSale: breakdown sales cash/qr del vendedor = lo cobrado', r.ok && sellerSummary('mariela').salesCashCents === 10000 && sellerSummary('mariela').salesQrCents === 5000, JSON.stringify(sellerSummary('mariela')));
+
+    r = await outcome(call(cancelSale, 'admin', { saleId: 'H1', reason: 'x' }));
+    check('HIST2. cancelSale: resta el breakdown sales del vendedor ORIGINAL (mariela), nunca del admin que cancela', r.ok && sellerSummary('mariela').salesCashCents === 0 && sellerSummary('mariela').salesQrCents === 0 && !sellerSummary('admin'), JSON.stringify(sellerSummary('mariela')));
+
+    console.log('\nHIST3/HIST4. activateGiftCard/topUpGiftCard actualizan su propio breakdown');
+    reset();
+    store.set('giftCards/GCH3', { status: 'AVAILABLE', amountCents: 10000, balanceCents: 0, balanceRevision: 0, cycleNumber: 0, activeCycleId: null });
+    r = await outcome(call(activateGiftCard, 'mariela', { code: 'GCH3', payments: [{ method: 'cash', amountCents: 6000 }, { method: 'qr', amountCents: 4000 }] }));
+    check('HIST3. activateGiftCard: breakdown giftCardIssues cash/qr', r.ok && sellerSummary('mariela').giftCardIssuesCashCents === 6000 && sellerSummary('mariela').giftCardIssuesQrCents === 4000, JSON.stringify(sellerSummary('mariela')));
+
+    store.set('giftCards/GCH4', { status: 'ACTIVE', amountCents: 10000, balanceCents: 10000, balanceRevision: 0, cycleNumber: 1, activeCycleId: 'cyH4' });
+    store.set('giftCardIssues/cyH4', { status: 'active', cycleNumber: 1, balanceCents: 10000, balanceRevision: 0 });
+    r = await outcome(call(topUpGiftCard, 'mariela', { topUpId: 'tH4', code: 'GCH4', payments: [{ method: 'qr', amountCents: 3000 }] }));
+    check('HIST4. topUpGiftCard: breakdown giftCardTopUps qr (cash sigue en lo de HIST3, sin mezclarse)', r.ok && sellerSummary('mariela').giftCardTopUpsQrCents === 3000 && sellerSummary('mariela').giftCardIssuesCashCents === 6000, JSON.stringify(sellerSummary('mariela')));
+
+    console.log('\nHIST5-HIST7. registerAccountPayment: breakdown accountSalePayments cash/qr, Gift Card aplicada nunca lo aumenta');
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'HIST5', items: bear2AS });
+    r = await outcome(call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 9000 }] }));
+    check('HIST5. abono cash: breakdown accountSalePayments cash', r.ok && sellerSummary('mariela').accountSalePaymentsCashCents === 9000, JSON.stringify(sellerSummary('mariela')));
+
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'HIST6', items: bear2AS });
+    r = await outcome(call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'qr', amountCents: 7000 }] }));
+    check('HIST6. abono QR: breakdown accountSalePayments qr', r.ok && sellerSummary('mariela').accountSalePaymentsQrCents === 7000, JSON.stringify(sellerSummary('mariela')));
+
+    const cashBeforeGc = sellerSummary('mariela').cashCents;
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'HIST7', items: bear2AS });
+    store.set('giftCards/GCH7', { status: 'ACTIVE', activeCycleId: 'cyH7', lastCycleId: 'cyH7', cycleNumber: 1, amountCents: 15000, balanceCents: 15000, balanceRevision: 0 });
+    store.set('giftCardIssues/cyH7', { status: 'active', cycleNumber: 1, balanceCents: 15000, balanceRevision: 0 });
+    r = await outcome(call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'giftcard', amountCents: 15000, giftCardId: 'GCH7', giftCardCycleId: 'cyH7' }] }));
+    check('HIST7. abono SOLO Gift Card: NUNCA toca cashCents/qrCents ni accountSalePaymentsCash/QrCents del vendedor', r.ok && sellerSummary('mariela').cashCents === cashBeforeGc && sellerSummary('mariela').accountSalePaymentsCashCents === 9000 && sellerSummary('mariela').accountSalePaymentsQrCents === 7000, JSON.stringify(sellerSummary('mariela')));
+
+    console.log('\nHIST8/HIST9. El TOTAL consolidado siempre coincide con la suma de las 4 fuentes del desglose');
+    const finalSummary = sellerSummary('mariela');
+    const breakdownCash = finalSummary.salesCashCents + finalSummary.giftCardIssuesCashCents + finalSummary.giftCardTopUpsCashCents + finalSummary.accountSalePaymentsCashCents;
+    const breakdownQr = finalSummary.salesQrCents + finalSummary.giftCardIssuesQrCents + finalSummary.giftCardTopUpsQrCents + finalSummary.accountSalePaymentsQrCents;
+    check('HIST8. cashCents total === suma de las 4 fuentes', finalSummary.cashCents === breakdownCash, JSON.stringify(finalSummary));
+    check('HIST9. qrCents total === suma de las 4 fuentes', finalSummary.qrCents === breakdownQr, JSON.stringify(finalSummary));
+
+    console.log('\nHIST10. Un reintento (mismo accountPaymentId) nunca duplica el desglose');
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'HIST10', items: bear2AS });
+    const fixedPayId = 'pay-hist10';
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: fixedPayId, accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 8000 }] });
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: fixedPayId, accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 8000 }] }); // mismo id + mismo payload
+    check('HIST10. retry: accountSalePaymentsCashCents sigue en 8000, nunca 16000', sellerSummary('mariela').accountSalePaymentsCashCents === 8000, JSON.stringify(sellerSummary('mariela')));
+
+    console.log('\nHIST11. Un documento histórico (sin los 8 campos de desglose) mantiene cash/qr total correctos');
+    reset();
+    store.set(`dailySellerSummaries/${todayKey}_mariela`, { dateKey: todayKey, sellerId: 'mariela', sellerName: 'Mariela Flores', cashCents: 12000, qrCents: 4000 });
+    r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
+    check('HIST11. total correcto (12000/4000) aunque el desglose no exista en el documento', r.ok && r.value.cashCents === 12000 && r.value.qrCents === 4000, JSON.stringify(r));
+
+    console.log('\nHIST12-HIST16. getSellerCashbox: breakdown por vendedor, admin "Todos", histórico y día vacío');
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'HIST13', items: bear2AS });
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 9000 }] });
+    r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
+    check('HIST12. seller: cashCents/qrCents totales correctos', r.ok && r.value.cashCents === 9000 && r.value.qrCents === 0, JSON.stringify(r));
+    check('HIST13. seller: breakdown.accountSalePayments.cashCents correcto, breakdownAvailable true', r.ok && r.value.breakdown.accountSalePayments.cashCents === 9000 && r.value.breakdownAvailable === true, JSON.stringify(r));
+
+    await call(createSale, 'admin', { saleId: 'HIST14-sale', items: bear2, payments: [{ method: 'cash', amountCents: 15000 }] });
+    r = await outcome(call(getSellerCashbox, 'admin', { dateKey: todayKey }));
+    check('HIST14. admin "Todos": breakdown.sales (15000) + breakdown.accountSalePayments (9000) = 24000, breakdownAvailable true', r.ok && r.value.cashCents === 24000 && r.value.breakdown.sales.cashCents === 15000 && r.value.breakdown.accountSalePayments.cashCents === 9000 && r.value.breakdownAvailable === true, JSON.stringify(r));
+
+    store.set(`dailySellerSummaries/${todayKey}_lenar`, { dateKey: todayKey, sellerId: 'lenar', sellerName: 'Lenar Lima', cashCents: 3000, qrCents: 0 });
+    r = await outcome(call(getSellerCashbox, 'lenar', { dateKey: todayKey }));
+    check('HIST15. histórico sin desglose: breakdownAvailable false, breakdown en 0, total SIGUE correcto (3000)', r.ok && r.value.breakdownAvailable === false && r.value.cashCents === 3000 && r.value.breakdown.sales.cashCents === 0, JSON.stringify(r));
+
+    r = await outcome(call(getSellerCashbox, 'lenar', { dateKey: '2020-01-01' }));
+    check('HIST16. día vacío (sin documento): 0/0, breakdown todo en 0, breakdownAvailable true (0 === 0)', r.ok && r.value.cashCents === 0 && r.value.qrCents === 0 && r.value.breakdownAvailable === true, JSON.stringify(r));
+
     console.log(`\n${label}: ${pass} PASS, ${fail} FAIL`);
     if (fail > 0) process.exitCode = 1;
 })();

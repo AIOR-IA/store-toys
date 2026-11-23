@@ -800,6 +800,7 @@ export const registerAccountPayment = onCall<RegisterAccountPaymentData>(
                 dateKey,
                 sellerId: uid,
                 sellerName: name,
+                source: 'accountSalePayments',
                 cashDeltaCents: cashCents,
                 qrDeltaCents: qrCents,
             });

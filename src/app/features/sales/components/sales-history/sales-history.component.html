@@ -36,7 +36,7 @@
     <div class="flex flex-col sm:flex-row gap-3 md:ml-auto">
         <div class="rounded-lg border border-gray-200 bg-white px-4 py-2 min-w-[11rem]">
             <div class="text-xs text-gray-500 uppercase font-medium">
-                {{ "app.sales.historyPage.cashbox.cash" | translate }}
+                {{ "app.sales.historyPage.cashbox.cashDue" | translate }}
             </div>
             @if (cashboxLoading()) {
             <div class="h-7 w-28 bg-gray-200 rounded animate-pulse mt-1"></div>
@@ -64,6 +64,61 @@
         </div>
     </div>
 </div>
+
+<!-- Detalle de Caja del Día (ajuste posterior): explica el MISMO total de
+     arriba en sus 4 fuentes reales — nunca una magnitud nueva. El total de
+     esta tabla SIEMPRE viene de `cashbox()` (fuente autoritativa), nunca se
+     recalcula sumando las filas. -->
+@if (!cashboxLoading() && !cashboxError() && cashbox()) {
+<div class="rounded-lg border border-gray-200 bg-white px-4 py-3 mb-4 max-w-md">
+    <div class="text-sm font-semibold text-gray-700 mb-2">
+        {{ "app.sales.historyPage.cashboxBreakdown.title" | translate }}
+    </div>
+    <table class="w-full text-sm">
+        <thead>
+            <tr class="text-xs text-gray-500 uppercase">
+                <th class="text-left font-medium"></th>
+                <th class="text-right font-medium">{{ "app.sales.historyPage.cashbox.cash" | translate }}</th>
+                <th class="text-right font-medium">{{ "app.sales.historyPage.cashbox.qr" | translate }}</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            <tr>
+                <td class="py-1 text-gray-600">{{ "app.sales.historyPage.cashboxBreakdown.sales" | translate }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.sales.cashCents | money }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.sales.qrCents | money }}</td>
+            </tr>
+            <tr>
+                <td class="py-1 text-gray-600">{{ "app.sales.historyPage.cashboxBreakdown.accountSalePayments" | translate }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.accountSalePayments.cashCents | money }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.accountSalePayments.qrCents | money }}</td>
+            </tr>
+            <tr>
+                <td class="py-1 text-gray-600">{{ "app.sales.historyPage.cashboxBreakdown.giftCardIssues" | translate }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.giftCardIssues.cashCents | money }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.giftCardIssues.qrCents | money }}</td>
+            </tr>
+            <tr>
+                <td class="py-1 text-gray-600">{{ "app.sales.historyPage.cashboxBreakdown.giftCardTopUps" | translate }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.giftCardTopUps.cashCents | money }}</td>
+                <td class="text-right">{{ cashbox()!.breakdown.giftCardTopUps.qrCents | money }}</td>
+            </tr>
+        </tbody>
+        <tfoot>
+            <tr class="border-t border-gray-300 font-semibold">
+                <td class="py-1">{{ "app.sales.historyPage.cashboxBreakdown.total" | translate }}</td>
+                <td class="text-right">{{ cashbox()!.cashCents | money }}</td>
+                <td class="text-right">{{ cashbox()!.qrCents | money }}</td>
+            </tr>
+        </tfoot>
+    </table>
+    @if (!cashbox()!.breakdownAvailable) {
+    <div class="text-xs text-gray-400 mt-2">
+        {{ "app.sales.historyPage.cashboxBreakdown.unavailable" | translate }}
+    </div>
+    }
+</div>
+}
 
 @if (loading()) {
 <app-spinner></app-spinner>
@@ -147,6 +202,63 @@
     (onPageSizeChange)="onPageSizeChange($event)"
 ></app-cards-paginator>
 }
+
+<!-- Abonos de Ventas a Cuenta (ajuste posterior, prompt §13/§19/§20): SECCIÓN
+     SEPARADA de la tabla de ventas normales de arriba — nunca se mezclan en
+     la misma tabla ni en el mismo query. Paginación propia "cargar más". -->
+<div class="mt-6">
+    <h3 class="text-sm font-semibold text-gray-700 mb-2">
+        {{ "app.sales.historyPage.accountSalePaymentsSection.title" | translate }}
+    </h3>
+    @if (accountSalePaymentsLoading() && !accountSalePaymentRows().length) {
+    <app-spinner></app-spinner>
+    } @else if (!accountSalePaymentRows().length) {
+    <app-items-not-found></app-items-not-found>
+    } @else {
+    <p-table [value]="accountSalePaymentRows()" [responsiveLayout]="'scroll'" styleClass="p-datatable-sm">
+        <ng-template pTemplate="header">
+            <tr>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.code" | translate }}</th>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.customer" | translate }}</th>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.amount" | translate }}</th>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.cash" | translate }}</th>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.qr" | translate }}</th>
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.giftCard" | translate }}</th>
+                @if (isAdmin()) {
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.servedBy" | translate }}</th>
+                }
+                <th>{{ "app.sales.historyPage.accountSalePaymentsSection.columns.time" | translate }}</th>
+            </tr>
+        </ng-template>
+        <ng-template pTemplate="body" let-row>
+            <tr>
+                <td class="font-mono text-sm">{{ row.payment.accountSaleId }}</td>
+                <td>{{ row.customerName ?? "—" }}</td>
+                <td>{{ row.payment.amountCents | money }}</td>
+                <td>{{ row.payment.cashCents | money }}</td>
+                <td>{{ row.payment.qrCents | money }}</td>
+                <td>{{ row.payment.giftCardCents | money }}</td>
+                @if (isAdmin()) {
+                <td>{{ row.payment.performedByName }}</td>
+                }
+                <td>{{ row.payment.createdAt?.toDate() | date : "HH:mm" }}</td>
+            </tr>
+        </ng-template>
+    </p-table>
+    @if (accountSalePaymentsHasMore()) {
+    <div class="flex justify-center mt-3">
+        <button
+            pButton
+            type="button"
+            class="p-button-outlined p-button-sm"
+            [label]="'app.sales.historyPage.accountSalePaymentsSection.loadMore' | translate"
+            [loading]="accountSalePaymentsLoading()"
+            (click)="loadMoreAccountSalePayments()"
+        ></button>
+    </div>
+    }
+    }
+</div>
 
 <app-sale-detail-dialog
     [sale]="detailSale()"

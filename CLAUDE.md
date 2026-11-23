@@ -257,6 +257,27 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
   devolver. **Backward-safe:** un item sin `kind` (venta anterior a este ajuste) se trata como
   `'PRODUCT'`, tanto al leer (`saleConverter`) como en `cancelSale` — nunca se migra ningún
   documento existente.
+- **⟳ Historial de Ventas — desglose de caja por origen (ajuste posterior, en revisión, plan
+  §26.24).** El total de `EFECTIVO RECIBIDO`/`QR RECIBIDO` (`getSellerCashbox`) siempre fue
+  correcto; el problema era que la tabla solo muestra `sales`, dejando sin explicar el dinero
+  que viene de Gift Cards/Ventas a Cuenta. **Nunca se mezclan `sales` y
+  `accountSales`/`accountSalePayments` en una tabla** — se agregan dos piezas separadas: un
+  bloque "Detalle de Caja del Día" (desglosa el MISMO total en sus 4 fuentes) y una sección
+  propia "Abonos de Ventas a Cuenta" (query directa y acotada, nunca mezclada con `sales`).
+  `dailySellerSummaries` gana 8 campos aditivos —
+  `{source}CashCents`/`{source}QrCents` para `source ∈ {sales, giftCardIssues,
+  giftCardTopUps, accountSalePayments}` — escritos en la MISMA llamada a
+  `applySellerSummaryDelta()` que ya actualizaba `cashCents`/`qrCents` (semántica de esos dos
+  campos SIN CAMBIOS); los 5 call-sites reales (`createSale`, `cancelSale`,
+  `activateGiftCard`, `topUpGiftCard`, `registerAccountPayment`) solo agregan `source: '...'`.
+  **Sin backfill.** `getSellerCashbox` expone `breakdown` + `breakdownAvailable: boolean` —
+  `false` únicamente cuando la suma del desglose no coincide con el total ya autoritativo
+  (documento de vendedor anterior a este ajuste): nunca se muestra un desglose en 0,00 Bs
+  engañoso, ni se oculta una discrepancia real. Para admin "Todos" (`dailySummaries` global)
+  `breakdownAvailable` es siempre `true` — ahí el total siempre FUE la suma de esas 4 fuentes,
+  desde la Fase F de Ventas a Cuenta. Gift Card aplicada en un abono se muestra como columna
+  informativa en la sección de abonos, nunca sumada a `cashCents`/`qrCents`. Reportes no
+  cambia. Detalle completo: plan §26.24.
 
 ### Gift Cards
 

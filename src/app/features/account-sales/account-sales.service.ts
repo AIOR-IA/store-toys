@@ -41,6 +41,15 @@ export const DEFAULT_ACCOUNT_SALE_PAGE_SIZE: AccountSalePageSize = 7;
 const DEFAULT_PAYMENTS_PAGE_SIZE = 20;
 
 /**
+ * Cuántos abonos se traen por "página" en la sección "Abonos de Ventas a
+ * Cuenta" del Historial de Ventas (ajuste posterior, prompt §17): sección
+ * secundaria, "Cargar más" — un default chico, nunca el mismo tamaño que el
+ * historial de abonos del detalle de una cuenta (ese es un historial
+ * completo de UNA cuenta; este es un vistazo del día completo).
+ */
+const DEFAULT_HISTORY_PAYMENTS_PAGE_SIZE = 5;
+
+/**
  * "¿Esto parece un código AC?" (prompt §13-§14) — mismo criterio que
  * `looksLikeCode` de Productos (`core/utils/code.util.ts`): un código nunca
  * lleva espacios, y el único formato que este módulo genera es `AC` +
@@ -277,6 +286,41 @@ export class AccountSalesService {
             where('accountSaleId', '==', accountSaleId),
             orderBy('createdAt', 'asc'),
         ];
+        if (after) constraints.push(startAfter(after));
+        constraints.push(limit(pageSize + 1));
+
+        const snap = await getDocs(query(this.paymentsCollection, ...constraints));
+        const docs = snap.docs.slice(0, pageSize);
+        return {
+            rows: docs.map((d) => d.data()),
+            hasMore: snap.docs.length > pageSize,
+            lastDoc: docs.length ? docs[docs.length - 1] : null,
+        };
+    }
+
+    /**
+     * Abonos de Ventas a Cuenta de UN día (ajuste posterior, sección
+     * "Abonos de Ventas a Cuenta" del Historial de Ventas, prompt §13-§17):
+     * query directa (no una Cloud Function — "serán pocos registros", prompt
+     * §16), siempre acotada con `dateKey` + `limit()`, nunca la colección
+     * completa. `sellerId` opcional filtra por `performedBy` — QUIEN COBRÓ el
+     * abono, nunca `createdBy` de la cuenta (prompt §15).
+     *
+     * Dos formas de query reales, cada una con su propio índice compuesto
+     * (`firestore.indexes.json`): sin `sellerId` → `(dateKey, createdAt)`;
+     * con `sellerId` → `(dateKey, performedBy, createdAt)`. El llamador
+     * decide `sellerId` según el rol — un vendedor SIEMPRE pasa su propio UID,
+     * nunca `undefined` (eso es exclusivo de "admin + Todos").
+     */
+    async listPaymentsByDate(
+        dateKey: string,
+        sellerId: string | undefined,
+        after: QueryDocumentSnapshot<AccountSalePayment> | null = null,
+        pageSize = DEFAULT_HISTORY_PAYMENTS_PAGE_SIZE,
+    ): Promise<AccountSalePaymentsPage> {
+        const constraints: QueryConstraint[] = [where('dateKey', '==', dateKey)];
+        if (sellerId) constraints.push(where('performedBy', '==', sellerId));
+        constraints.push(orderBy('createdAt', 'asc'));
         if (after) constraints.push(startAfter(after));
         constraints.push(limit(pageSize + 1));
 

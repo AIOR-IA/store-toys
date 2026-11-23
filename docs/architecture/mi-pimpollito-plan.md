@@ -6083,6 +6083,124 @@ suite de specs/harness sin ningún cambio de expectativa.
 **Pendiente, explícito**: este ajuste está en revisión — **sin commit, sin push, sin deploy**
 todavía sobre lo ya desplegado en staging (commit `230b1b8`).
 
+### §26.24 — Desglose de caja por origen en Historial de Ventas (ajuste posterior, en revisión)
+
+**Problema real, auditado antes de tocar código: TRAZABILIDAD VISUAL, no contable.**
+`EFECTIVO RECIBIDO`/`QR RECIBIDO` en Historial de Ventas (`getSellerCashbox`) ya eran
+correctos — ya incluían ventas normales, activaciones/emisiones de Gift Cards, recargas y
+abonos de Ventas a Cuenta (Fase E/F del módulo, §26.21). El problema era que la TABLA de
+abajo solo muestra `sales`: un día con solo Gift Cards/abonos de Ventas a Cuenta mostraba un
+total de caja > 0 con "No se encontraron registros" debajo, sin explicación visible de dónde
+salía ese dinero.
+
+**Decisión de diseño (no negociable desde el inicio del ajuste): NUNCA mezclar `sales` y
+`accountSales`/`accountSalePayments` en una sola tabla.** La tabla de Historial de Ventas
+sigue representando EXCLUSIVAMENTE ventas normales, sin cambios (§26.19 del prompt original).
+Se agregan dos piezas nuevas, nunca una fusión: un bloque "Detalle de Caja del Día" (desglosa
+el MISMO total ya autoritativo en sus 4 fuentes) y una sección separada "Abonos de Ventas a
+Cuenta" (lista los abonos del día, nunca como filas de `sales`).
+
+**Auditoría de origen — confirmado que NO existía desglose por vendedor.**
+`dailySellerSummaries/{dateKey}_{sellerId}` solo tenía `cashCents`/`qrCents` CONSOLIDADOS desde
+su creación (Fase E de Ventas a Cuenta) — ningún campo decía cuánto de ese total venía de cada
+uno de los 5 eventos que ya lo alimentaban (`createSale`, `cancelSale`, `activateGiftCard`,
+`topUpGiftCard`, `registerAccountPayment`, los 5 únicos call-sites reales de
+`applySellerSummaryDelta`, confirmados por lectura directa del código antes de diseñar nada).
+`dailySummaries/{dateKey}` (global, admin "Todos"), en cambio, YA tenía el desglose completo
+desde las Fases E/F — `cashCents`/`qrCents` siempre significaron "solo ventas", separados de
+`giftCardIssuesCashCents`/`giftCardTopUpsCashCents`/`accountSalePaymentsCashCents` — así que el
+admin "Todos" no necesitó ningún campo nuevo, solo exponer lo que ya existía.
+
+**Extensión aditiva de `dailySellerSummaries` (`daily-seller-summary.ts`):** `SellerSummaryDelta`
+gana `source: 'sales' | 'giftCardIssues' | 'giftCardTopUps' | 'accountSalePayments'` —
+identifica de qué evento viene el delta. `applySellerSummaryDelta()` sigue siendo **una sola
+llamada por evento** (nunca dos escrituras al mismo documento dentro de la misma transacción):
+además de `cashCents`/`qrCents` (semántica SIN CAMBIOS — el total consolidado), escribe en la
+MISMA operación `${source}CashCents`/`${source}QrCents` (8 campos nuevos en total, 2 por
+fuente). Los 5 call-sites (`sales.ts` ×2, `giftcards.ts` ×2, `account-sales.ts` ×1) solo
+agregan `source: '...'` a la llamada que ya existía — ningún cambio de lógica de negocio,
+ningún cambio en `cashCents`/`qrCents`.
+
+**Compatibilidad histórica, sin backfill, sin migración.** Un documento de
+`dailySellerSummaries` anterior a este ajuste no tiene los 8 campos nuevos — se leen con
+`?? 0`. Esto NO se oculta: `getSellerCashbox` compara `breakdown` contra el total ya
+autoritativo (`cashCents`/`qrCents`) y expone `breakdownAvailable: boolean` — `false` cuando la
+suma del desglose NO coincide con el total (documento histórico sin los campos nuevos, o un
+día con un deploy a mitad de jornada donde solo PARTE de las operaciones del día ya escribieron
+desglose). La MISMA comprobación sirve para dos problemas a la vez: nunca mostrar un desglose
+inventado en 0,00 Bs, y nunca ocultar en silencio una discrepancia real (si alguna vez
+existiera). Para el admin "Todos" (`dailySummaries` global), `breakdownAvailable` es siempre
+`true` por construcción: ahí nunca existió un campo "total" separado de la suma de las 4
+fuentes — el total SIEMPRE se calculó como esa suma, desde la Fase F.
+
+**Contrato de `getSellerCashbox` (`functions/src/sales-cashbox.ts`), extendido de forma
+aditiva:**
+```ts
+{
+  cashCents: number;       // SIN CAMBIOS — fuente autoritativa
+  qrCents: number;         // SIN CAMBIOS — fuente autoritativa
+  breakdown: {
+    sales: { cashCents, qrCents };
+    giftCardIssues: { cashCents, qrCents };
+    giftCardTopUps: { cashCents, qrCents };
+    accountSalePayments: { cashCents, qrCents };
+  };
+  breakdownAvailable: boolean;
+}
+```
+Cualquier consumidor anterior que solo leyera `cashCents`/`qrCents` sigue funcionando sin
+cambios — es exactamente la misma información, con 2 campos nuevos al lado.
+
+**Abonos de Ventas a Cuenta del día — query directa, nunca una Cloud Function nueva**
+(`AccountSalesService.listPaymentsByDate`, prompt §16): sección de pocos registros, siempre
+acotada con `dateKey` (+ `performedBy` cuando corresponde) y `limit()`, nunca la colección
+completa. Dos índices compuestos nuevos en `firestore.indexes.json`:
+`accountSalePayments(dateKey, createdAt)` (admin "Todos") y
+`accountSalePayments(dateKey, performedBy, createdAt)` (vendedor específico / admin con
+selección). Rules de `accountSalePayments` sin cambios — `allow get, list: if isStaff()` ya
+alcanza (confirmado por auditoría, nunca se abre nada "por si acaso"). Paginación propia
+"Cargar más", default 5 (`DEFAULT_HISTORY_PAYMENTS_PAGE_SIZE`), independiente de la paginación
+de `sales`.
+
+**Atribución: siempre quien RECIBIÓ el dinero, nunca `createdBy`.** `performedBy` de
+`AccountSalePayment` ya era ese campo desde la Fase A del módulo — reutilizado tal cual para
+filtrar por vendedor, mismo criterio que ya aplicaba `applySellerSummaryDelta`.
+
+**"Cliente" en la sección de abonos — 1 lectura extra por código DISTINTO, deduplicada.**
+`AccountSalePayment` no guarda `customerName` (solo `accountSaleId`) — el frontend
+(`SalesHistoryComponent.resolveCustomerNames`) resuelve el nombre leyendo
+`accountSales/{code}` una sola vez por código distinto de la página actual (nunca una lectura
+por fila repetida, nunca la colección `accountSales` completa) — aceptable porque la página es
+chica (5 por defecto).
+
+**Gift Card aplicada: columna informativa, nunca caja.** La columna "Gift Card aplicada"
+muestra `AccountSalePayment.giftCardCents` tal cual (ya existía en el modelo desde la Fase A) —
+el bloque "TOTAL A RENDIR"/los bloques superiores siguen usando ÚNICAMENTE `cashCents`/
+`qrCents` (de `getSellerCashbox`, nunca de esta sección): la Gift Card aplicada NO es dinero
+nuevo, ya se cobró al vender/recargar esa tarjeta.
+
+**Etiqueta "EFECTIVO RECIBIDO" → "EFECTIVO A RENDIR" — recomendación, sin cambio automático**
+(prompt §11): se evaluó y NO se cambió. El significado real del bloque (lo que el vendedor
+debe rendir, no literalmente "lo que acaba de recibir en este instante") encaja mejor con "A
+RENDIR", pero cambiarlo no mejora la claridad lo suficiente para justificar tocar un label ya
+probado y visible en producción/staging — queda como recomendación para que el cliente decida,
+no como cambio aplicado.
+
+**No se tocó Reportes** (prompt §31): este ajuste es exclusivamente Historial de Ventas/Caja
+diaria. `ReportsService.receivedTotals()` no cambió.
+
+**Tests**: `tests/functions/daily-seller-summary.harness.js` HIST1-HIST16 (31 previos + 16
+nuevos = 47 PASS) — breakdown por fuente, reversión en `cancelSale` del vendedor ORIGINAL,
+consistencia total=suma de fuentes, idempotencia de `registerAccountPayment` sobre el
+desglose, histórico sin campos nuevos, admin "Todos", día vacío. Regresión completa de
+Functions sin hallazgos (`sales` 402 + `giftcard-issues` 21 + `daily-seller-summary` 47 +
+`account-sales` 93 = 563 PASS). Frontend: `sales-history.component.spec.ts` HIST17-HIST30
+(bloque de desglose visible, las 4 fuentes, total consistente, aviso histórico sin ceros
+engañosos, sección de abonos con código/cliente, filtros de fecha/vendedor, Gift Card
+aplicada nunca sumada a caja, tabla de ventas normales intacta).
+
+**Pendiente, explícito**: este ajuste está en revisión — **sin commit, sin push, sin deploy**.
+
 ## Cierre
 
 Este documento y `CLAUDE.md` son, desde ahora, **la fuente de verdad permanente del

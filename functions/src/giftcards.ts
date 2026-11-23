@@ -1026,6 +1026,7 @@ export const activateGiftCard = onCall<ActivateGiftCardData>({ region: REGION },
             dateKey,
             sellerId: uid,
             sellerName: name,
+            source: 'giftCardIssues',
             cashDeltaCents: cashCents,
             qrDeltaCents: qrCents,
         });
@@ -1614,6 +1615,7 @@ export const topUpGiftCard = onCall<TopUpGiftCardData>({ region: REGION }, async
             dateKey,
             sellerId: uid,
             sellerName: name,
+            source: 'giftCardTopUps',
             cashDeltaCents: cashCents,
             qrDeltaCents: qrCents,
         });

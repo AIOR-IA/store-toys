@@ -358,8 +358,33 @@
         "empty": "No hay ventas para los filtros seleccionados.",
         "cashbox": {
           "cash": "Efectivo recibido",
+          "cashDue": "Efectivo a rendir",
           "qr": "QR recibido",
           "error": "No se pudo cargar el resumen de caja."
+        },
+        "cashboxBreakdown": {
+          "title": "Detalle de caja del día",
+          "sales": "Ventas normales",
+          "giftCardIssues": "Gift Cards vendidas",
+          "giftCardTopUps": "Recargas Gift Card",
+          "accountSalePayments": "Abonos Ventas a Cuenta",
+          "total": "Total a rendir",
+          "unavailable": "Desglose por origen no disponible para operaciones anteriores a esta actualización."
+        },
+        "accountSalePaymentsSection": {
+          "title": "Abonos de Ventas a Cuenta",
+          "empty": "No hay abonos de Ventas a Cuenta para los filtros seleccionados.",
+          "columns": {
+            "code": "Código",
+            "customer": "Cliente",
+            "amount": "Monto",
+            "cash": "Efectivo",
+            "qr": "QR",
+            "giftCard": "Gift Card aplicada",
+            "servedBy": "Atendió",
+            "time": "Hora"
+          },
+          "loadMore": "Cargar más"
         }
       },
       "receipt": {

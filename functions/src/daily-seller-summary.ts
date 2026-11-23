@@ -37,19 +37,48 @@ function assertSafeIntegerCents(value: number, field: string): number {
     return value;
 }
 
+/**
+ * Origen del dinero (ajuste posterior — desglose de caja, Historial de
+ * Ventas): identifica CUÁL de los 5 eventos que ya actualizaban `cashCents`/
+ * `qrCents` consolidados generó este delta. Los nombres espejan tal cual los
+ * campos homólogos ya existentes en `dailySummaries` (`giftCardIssuesCashCents`,
+ * `giftCardTopUpsCashCents`, `accountSalePaymentsCashCents`) — mismo
+ * vocabulario, nunca una convención nueva.
+ */
+export type SellerSummarySource = 'sales' | 'giftCardIssues' | 'giftCardTopUps' | 'accountSalePayments';
+
 export interface SellerSummaryDelta {
     dateKey: string;
     sellerId: string;
     sellerName: string;
+    /** De qué evento viene este delta — alimenta el desglose aditivo, nunca cambia `cashCents`/`qrCents`. */
+    source: SellerSummarySource;
     cashDeltaCents: number;
     qrDeltaCents: number;
 }
 
+const SELLER_SUMMARY_SOURCES: readonly SellerSummarySource[] = [
+    'sales',
+    'giftCardIssues',
+    'giftCardTopUps',
+    'accountSalePayments',
+];
+
 /**
- * Aplica el delta (positivo en `createSale`/activaciones/recargas, negativo
- * en `cancelSale`) sobre el documento ya leído (`tx.get(ref)`, ANTES de
- * cualquier escritura de la transacción — mismo requisito de Firestore que
+ * Aplica el delta (positivo en `createSale`/activaciones/recargas/abonos,
+ * negativo en `cancelSale`) sobre el documento ya leído (`tx.get(ref)`, ANTES
+ * de cualquier escritura de la transacción — mismo requisito de Firestore que
  * ya respeta `dailySummaries`). `snap` es ese mismo read.
+ *
+ * Ajuste posterior (desglose de caja, Historial de Ventas): además de
+ * `cashCents`/`qrCents` (el TOTAL consolidado, semántica SIN CAMBIOS), escribe
+ * en la MISMA llamada el desglose aditivo por origen —
+ * `${source}CashCents`/`${source}QrCents` — una sola actualización de
+ * transacción, nunca dos llamadas al mismo documento (plan, punto §29).
+ * Documentos anteriores a este ajuste no tienen los 8 campos de desglose:
+ * se leen con `?? 0`, nunca backfill — `getSellerCashbox` es quien detecta
+ * esa brecha histórica (comparando el desglose contra el total) y marca
+ * `breakdownAvailable: false`, nunca inventa ceros engañosos.
  */
 export function applySellerSummaryDelta(
     tx: FirebaseFirestore.Transaction,
@@ -66,13 +95,32 @@ export function applySellerSummaryDelta(
         'dailySellerSummaries.qrCents',
     );
 
+    const cashField = `${delta.source}CashCents`;
+    const qrField = `${delta.source}QrCents`;
+    const sourceCashCents = assertSafeIntegerCents(
+        ((snap.exists ? (snap.get(cashField) as number | undefined) : undefined) ?? 0) + delta.cashDeltaCents,
+        `dailySellerSummaries.${cashField}`,
+    );
+    const sourceQrCents = assertSafeIntegerCents(
+        ((snap.exists ? (snap.get(qrField) as number | undefined) : undefined) ?? 0) + delta.qrDeltaCents,
+        `dailySellerSummaries.${qrField}`,
+    );
+
     if (!snap.exists) {
+        const breakdownBaseline: Record<string, number> = {};
+        for (const source of SELLER_SUMMARY_SOURCES) {
+            breakdownBaseline[`${source}CashCents`] = 0;
+            breakdownBaseline[`${source}QrCents`] = 0;
+        }
         tx.create(ref, {
             dateKey: delta.dateKey,
             sellerId: delta.sellerId,
             sellerName: delta.sellerName,
             cashCents,
             qrCents,
+            ...breakdownBaseline,
+            [cashField]: sourceCashCents,
+            [qrField]: sourceQrCents,
             updatedAt: FieldValue.serverTimestamp(),
         });
         return;
@@ -81,6 +129,8 @@ export function applySellerSummaryDelta(
         sellerName: delta.sellerName,
         cashCents,
         qrCents,
+        [cashField]: sourceCashCents,
+        [qrField]: sourceQrCents,
         updatedAt: FieldValue.serverTimestamp(),
     });
 }

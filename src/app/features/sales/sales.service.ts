@@ -32,6 +32,25 @@ export interface CreateSaleExtraItemInput {
 
 export type CreateSaleItemInput = CreateSaleProductItemInput | CreateSaleExtraItemInput;
 
+/** Una fuente del desglose de `SellerCashboxResult` (ajuste posterior, Historial de Ventas). */
+export interface SellerCashboxBreakdownEntry {
+    cashCents: number;
+    qrCents: number;
+}
+
+/** Resultado de `getSellerCashbox` — mismo contrato que `functions/src/sales-cashbox.ts`. */
+export interface SellerCashboxResult {
+    cashCents: number;
+    qrCents: number;
+    breakdown: {
+        sales: SellerCashboxBreakdownEntry;
+        giftCardIssues: SellerCashboxBreakdownEntry;
+        giftCardTopUps: SellerCashboxBreakdownEntry;
+        accountSalePayments: SellerCashboxBreakdownEntry;
+    };
+    breakdownAvailable: boolean;
+}
+
 export interface CreateSalePaymentInput {
     method: PaymentMethod;
     amountCents: number;
@@ -119,15 +138,21 @@ export class SalesService {
      * real (vendedor: siempre su propio UID; admin sin `sellerId`: todos los
      * vendedores) — `sellerId` aquí es solo lo que el admin eligió en el
      * selector, nunca una fuente de autorización.
+     *
+     * Ajuste posterior (desglose de caja — "Detalle de Caja del Día"):
+     * `breakdown` explica el MISMO total en sus 4 fuentes reales (ventas
+     * normales, Gift Cards vendidas/activadas, recargas, abonos de Ventas a
+     * Cuenta), nunca una magnitud nueva — `cashCents`/`qrCents` siguen siendo
+     * la fuente autoritativa, el desglose solo la explica.
+     * `breakdownAvailable: false` es la señal explícita de "no mostrar este
+     * desglose como si fuera 0,00 Bs": un documento de vendedor anterior a
+     * este ajuste no tiene los 8 campos nuevos — nunca se inventa un cero.
      */
-    getSellerCashbox(
-        dateKey: string,
-        sellerId?: string,
-    ): Observable<{ cashCents: number; qrCents: number }> {
-        const callable = httpsCallable<
-            { dateKey: string; sellerId?: string },
-            { cashCents: number; qrCents: number }
-        >(this.functions, 'getSellerCashbox');
+    getSellerCashbox(dateKey: string, sellerId?: string): Observable<SellerCashboxResult> {
+        const callable = httpsCallable<{ dateKey: string; sellerId?: string }, SellerCashboxResult>(
+            this.functions,
+            'getSellerCashbox',
+        );
         return from(callable({ dateKey, sellerId })).pipe(map((result) => result.data));
     }
 
