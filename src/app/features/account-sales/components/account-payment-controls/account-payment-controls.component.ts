@@ -11,10 +11,28 @@ import { toCents } from '@core/utils';
 import { GiftCardsService } from '../../../gift-cards/gift-cards.service';
 import { GiftCard } from '../../../gift-cards/gift-card.model';
 import { AccountPaymentInput } from '../../account-sales.service';
-import { MoneyFlowResult, moneyFlowSummary } from '../../payment-flow.util';
+import { MoneyFlowResult, MoneyFlowSeverity, moneyFlowSummary } from '../../payment-flow.util';
 
 type AbonoMethod = 'cash' | 'qr' | 'cashQr' | 'giftcard';
 type GiftCardComplementMethod = 'cash' | 'qr';
+
+/**
+ * Vista de resumen de UN tramo de pago — ajuste visual/UX para unificar el bloque grande
+ * (mismo estándar que `SalesPosComponent.paymentSummary()`) entre las 4 formas de abono.
+ * `amountCents` siempre tiene un valor (incluido `success`, donde vale el monto objetivo
+ * completo) — nunca `null`, a diferencia del `MoneyFlowResult` crudo.
+ */
+interface PaymentFlowLine {
+    labelKey: string;
+    amountCents: number;
+}
+interface PaymentFlowView {
+    severity: MoneyFlowSeverity;
+    titleKey: string;
+    amountCents: number;
+    lines?: PaymentFlowLine[];
+    noteKey?: string;
+}
 
 /**
  * Controles de pago de UN abono, contra un MONTO OBJETIVO (nuevo módulo,
@@ -49,11 +67,27 @@ export class AccountPaymentControlsComponent {
     readonly cashFlow = computed<MoneyFlowResult>(() =>
         moneyFlowSummary(toCents(this.cashReceivedBs() ?? 0), this.targetCents()),
     );
+    /** Ajuste visual/UX: mismo bloque grande que Efectivo+QR, nunca una línea pequeña. */
+    readonly cashFlowView = computed<PaymentFlowView>(() =>
+        this.buildFlowView(this.cashFlow(), 'app.sales.summary.pendingLabel', 'app.sales.summary.changeLabel'),
+    );
 
     // --- QR ---
     qrReceivedBs = signal<number | null>(null);
     readonly qrFlow = computed<MoneyFlowResult>(() =>
         moneyFlowSummary(toCents(this.qrReceivedBs() ?? 0), this.targetCents()),
+    );
+    /** Igual bloque grande; el estado `info` nunca dice "cambio" — un QR excedido es un
+     * exceso informativo que BLOQUEA confirmar (mismo criterio que el POS: devolver
+     * efectivo por un sobrepago QR mezclaría dos medios de pago). */
+    readonly qrFlowView = computed<PaymentFlowView>(() =>
+        this.buildFlowView(
+            this.qrFlow(),
+            'app.sales.summary.pendingLabel',
+            'app.sales.summary.qrExcessLabel',
+            undefined,
+            'app.sales.summary.qrExcessNote',
+        ),
     );
 
     // --- Efectivo + QR ---
@@ -77,6 +111,12 @@ export class AccountPaymentControlsComponent {
     readonly mixedCashFlow = computed<MoneyFlowResult>(() =>
         moneyFlowSummary(toCents(this.mixedCashReceivedBs() ?? 0), this.mixedCashAppliedCents()),
     );
+    readonly mixedFlowView = computed<PaymentFlowView>(() =>
+        this.buildFlowView(this.mixedCashFlow(), 'app.sales.summary.pendingCashLabel', 'app.sales.summary.changeLabel', [
+            { labelKey: 'app.sales.mixed.cashApplied', amountCents: this.mixedCashAppliedCents() },
+            { labelKey: 'app.sales.payment.qr', amountCents: this.mixedQrCents() },
+        ]),
+    );
 
     // --- Gift Card ---
     giftCardCodeInput = signal('');
@@ -96,6 +136,104 @@ export class AccountPaymentControlsComponent {
     readonly giftCardComplementQrFlow = computed<MoneyFlowResult>(() =>
         moneyFlowSummary(toCents(this.giftCardComplementQrBs() ?? 0), this.giftCardRemainingCents()),
     );
+    /**
+     * Ajuste visual/UX: UNA sola vista para los 4 estados de Gift Card (cubre todo —incluido
+     * cuando el saldo es MAYOR al objetivo, nunca "cambio", simplemente se aplica el objetivo
+     * completo—, cubre exacto, insuficiente sin complemento todavía, insuficiente con
+     * complemento cash o QR) — mismo bloque grande, nunca una línea pequeña aparte. Delega en
+     * `giftCardComplementCashFlow`/`QrFlow` (sin cambios de lógica) para los casos con
+     * complemento; el estado "cubre todo" se arma aparte porque no depende de ningún
+     * `MoneyFlowResult` (nunca hay "falta" ni "cambio" de Gift Card).
+     */
+    readonly giftCardFlowView = computed<PaymentFlowView | null>(() => {
+        if (!this.giftCard()) return null;
+        if (this.giftCardRemainingCents() === 0) {
+            return {
+                severity: 'success',
+                titleKey: 'app.sales.summary.completeLabel',
+                amountCents: this.targetCents(),
+                lines: [
+                    { labelKey: 'app.sales.giftCard.coveredLabel', amountCents: this.giftCardAppliedCents() },
+                    {
+                        labelKey: 'app.sales.giftCard.balanceAfterLabel',
+                        amountCents: this.giftCardBalanceCents() - this.giftCardAppliedCents(),
+                    },
+                ],
+            };
+        }
+        const lines: PaymentFlowLine[] = [
+            { labelKey: 'app.sales.giftCard.coveredLabel', amountCents: this.giftCardAppliedCents() },
+        ];
+        return this.giftCardDifferenceMethod() === 'cash'
+            ? this.buildFlowView(
+                  this.giftCardComplementCashFlow(),
+                  'app.sales.summary.pendingLabel',
+                  'app.sales.summary.changeLabel',
+                  lines,
+              )
+            : this.buildFlowView(
+                  this.giftCardComplementQrFlow(),
+                  'app.sales.summary.pendingLabel',
+                  'app.sales.summary.qrExcessLabel',
+                  lines,
+                  'app.sales.summary.qrExcessNote',
+              );
+    });
+
+    /**
+     * Arma una `PaymentFlowView` a partir de un `MoneyFlowResult` crudo — único punto que
+     * traduce severidad → título/monto para las 4 formas de pago (ajuste visual/UX): nunca se
+     * duplica esta decisión en el template. `success` siempre muestra el monto OBJETIVO
+     * completo (nunca el `diffCents`, que en ese caso es 0) — mismo criterio que
+     * `SalesPosComponent.cashFlowSummary()`.
+     */
+    private buildFlowView(
+        flow: MoneyFlowResult,
+        pendingTitleKey: string,
+        infoTitleKey: string,
+        lines?: PaymentFlowLine[],
+        infoNoteKey?: string,
+    ): PaymentFlowView {
+        if (flow.severity === 'warning') {
+            return { severity: 'warning', titleKey: pendingTitleKey, amountCents: flow.diffCents, lines };
+        }
+        if (flow.severity === 'success') {
+            return { severity: 'success', titleKey: 'app.sales.summary.completeLabel', amountCents: this.targetCents(), lines };
+        }
+        return { severity: 'info', titleKey: infoTitleKey, amountCents: flow.diffCents, lines, noteKey: infoNoteKey };
+    }
+
+    /** Clases del contenedor grande — mismas 3 combinaciones que el POS (`bg-*-soft border-*`). */
+    flowContainerClass(view: PaymentFlowView): string {
+        return (
+            {
+                warning: 'bg-warning-soft border-warning',
+                success: 'bg-success-soft border-success',
+                info: 'bg-info-soft border-info',
+            } satisfies Record<MoneyFlowSeverity, string>
+        )[view.severity];
+    }
+
+    /** Ícono + color de texto del contenedor grande — mismos íconos que el POS. */
+    flowIconClass(view: PaymentFlowView): string {
+        return (
+            {
+                warning: 'fas fa-triangle-exclamation text-warning-dark',
+                success: 'fas fa-circle-check text-success-dark',
+                info: 'fas fa-circle-info text-info-dark',
+            } satisfies Record<MoneyFlowSeverity, string>
+        )[view.severity];
+    }
+
+    /** Color de texto del título/monto/líneas auxiliares del contenedor grande. */
+    flowTextClass(view: PaymentFlowView): string {
+        return (
+            { warning: 'text-warning-dark', success: 'text-success-dark', info: 'text-info-dark' } satisfies Record<
+                MoneyFlowSeverity,
+                string
+            >
+        )[view.severity];
+    }
 
     readonly canConfirm = computed(() => {
         const target = this.targetCents();

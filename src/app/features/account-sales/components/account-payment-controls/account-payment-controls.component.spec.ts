@@ -269,4 +269,206 @@ describe('AccountPaymentControlsComponent', () => {
         expect(component.cashReceivedBs()).toBeNull();
         expect(component.paymentMethod()).toBe('qr');
     });
+
+    // ---------- Unificación visual de las 4 formas de pago (ajuste UX, mismo bloque grande) ----------
+    describe('Bloque grande unificado (prompt H1-H20)', () => {
+        const bigBlockSelector = '.p-4.rounded-md.border-2';
+
+        it('H1. Cash menor → vista amarilla con el monto faltante', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('cash');
+            component.cashReceivedBs.set(5);
+            const view = component.cashFlowView();
+            expect(view.severity).toBe('warning');
+            expect(view.titleKey).toBe('app.sales.summary.pendingLabel');
+            expect(view.amountCents).toBe(2000);
+        });
+
+        it('H2. Cash exacto → vista verde con el monto OBJETIVO completo', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('cash');
+            component.cashReceivedBs.set(25);
+            const view = component.cashFlowView();
+            expect(view.severity).toBe('success');
+            expect(view.titleKey).toBe('app.sales.summary.completeLabel');
+            expect(view.amountCents).toBe(2500);
+        });
+
+        it('H3. Cash mayor → vista azul con el cambio a entregar', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('cash');
+            component.cashReceivedBs.set(30);
+            const view = component.cashFlowView();
+            expect(view.severity).toBe('info');
+            expect(view.titleKey).toBe('app.sales.summary.changeLabel');
+            expect(view.amountCents).toBe(500);
+        });
+
+        it('H4. QR menor → amarillo', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('qr');
+            component.qrReceivedBs.set(10);
+            const view = component.qrFlowView();
+            expect(view.severity).toBe('warning');
+            expect(view.amountCents).toBe(1500);
+        });
+
+        it('H5. QR exacto → verde', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('qr');
+            component.qrReceivedBs.set(25);
+            const view = component.qrFlowView();
+            expect(view.severity).toBe('success');
+            expect(view.amountCents).toBe(2500);
+        });
+
+        it('H6. QR mayor → azul "exceso", nunca "cambio", y sigue bloqueado', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('qr');
+            component.qrReceivedBs.set(30);
+            const view = component.qrFlowView();
+            expect(view.severity).toBe('info');
+            expect(view.titleKey).toBe('app.sales.summary.qrExcessLabel');
+            expect(view.noteKey).toBe('app.sales.summary.qrExcessNote');
+            expect(component.canConfirm()).toBeFalse();
+        });
+
+        it('H7/H8/H9. Cash+QR: amarillo/verde/azul (ya cubierto por G35-G37, reconfirmado vía la vista unificada)', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('cashQr');
+            component.mixedQrBs.set(10);
+
+            component.mixedCashReceivedBs.set(10);
+            expect(component.mixedFlowView().severity).toBe('warning');
+
+            component.mixedCashReceivedBs.set(15);
+            expect(component.mixedFlowView().severity).toBe('success');
+            expect(component.mixedFlowView().amountCents).toBe(2500);
+
+            component.mixedCashReceivedBs.set(30);
+            expect(component.mixedFlowView().severity).toBe('info');
+            expect(component.mixedFlowView().amountCents).toBe(1500);
+        });
+
+        it('H10. Gift Card suficiente (exacta) → verde', async () => {
+            await createComponent(2500);
+            lookupByCode.and.returnValue(of(activeGiftCard(2500)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+
+            const view = component.giftCardFlowView()!;
+            expect(view.severity).toBe('success');
+            expect(view.amountCents).toBe(2500);
+            expect(view.lines).toEqual([
+                { labelKey: 'app.sales.giftCard.coveredLabel', amountCents: 2500 },
+                { labelKey: 'app.sales.giftCard.balanceAfterLabel', amountCents: 0 },
+            ]);
+        });
+
+        it('H11. Gift Card con saldo MAYOR al objetivo → verde, NUNCA azul — sin "cambio" de Gift Card', async () => {
+            await createComponent(2500);
+            lookupByCode.and.returnValue(of(activeGiftCard(7000)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+
+            const view = component.giftCardFlowView()!;
+            expect(view.severity).toBe('success');
+            expect(view.amountCents).toBe(2500); // el objetivo, nunca el saldo de la tarjeta
+            expect(view.lines).toEqual([
+                { labelKey: 'app.sales.giftCard.coveredLabel', amountCents: 2500 },
+                { labelKey: 'app.sales.giftCard.balanceAfterLabel', amountCents: 4500 }, // 7000 - 2500
+            ]);
+        });
+
+        it('H12. Gift Card insuficiente, sin complemento todavía → amarillo, con el monto ya cubierto como detalle', async () => {
+            await createComponent(2500);
+            lookupByCode.and.returnValue(of(activeGiftCard(1000)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+
+            const view = component.giftCardFlowView()!;
+            expect(view.severity).toBe('warning');
+            expect(view.amountCents).toBe(1500); // falta 15
+            expect(view.lines).toEqual([{ labelKey: 'app.sales.giftCard.coveredLabel', amountCents: 1000 }]);
+        });
+
+        it('H13/H14/H15. Gift Card + Efectivo: amarillo/verde/azul con la misma semántica que Cash', async () => {
+            await createComponent(2500);
+            lookupByCode.and.returnValue(of(activeGiftCard(1000)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+            component.setGiftCardDifferenceMethod('cash');
+
+            component.giftCardComplementCashReceivedBs.set(10);
+            expect(component.giftCardFlowView()!.severity).toBe('warning');
+            expect(component.giftCardFlowView()!.amountCents).toBe(500);
+
+            component.giftCardComplementCashReceivedBs.set(15);
+            expect(component.giftCardFlowView()!.severity).toBe('success');
+            expect(component.canConfirm()).toBeTrue();
+
+            component.giftCardComplementCashReceivedBs.set(30);
+            expect(component.giftCardFlowView()!.severity).toBe('info');
+            expect(component.giftCardFlowView()!.amountCents).toBe(1500);
+            expect(component.canConfirm()).toBeTrue(); // cambio permitido, igual que Cash
+        });
+
+        it('H16/H17/H18. Gift Card + QR: amarillo/verde/azul-exceso-bloqueado, nunca "cambio"', async () => {
+            await createComponent(2500);
+            lookupByCode.and.returnValue(of(activeGiftCard(1000)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+            component.setGiftCardDifferenceMethod('qr');
+
+            component.giftCardComplementQrBs.set(10);
+            expect(component.giftCardFlowView()!.severity).toBe('warning');
+
+            component.giftCardComplementQrBs.set(15);
+            expect(component.giftCardFlowView()!.severity).toBe('success');
+            expect(component.canConfirm()).toBeTrue();
+
+            component.giftCardComplementQrBs.set(20);
+            const view = component.giftCardFlowView()!;
+            expect(view.severity).toBe('info');
+            expect(view.titleKey).toBe('app.sales.summary.qrExcessLabel');
+            expect(component.canConfirm()).toBeFalse(); // excedido bloquea, igual que QR puro
+        });
+
+        it('H19. el bloque grande (mismas clases del POS) se renderiza en el DOM para Cash', async () => {
+            await createComponent(2500);
+            component.setPaymentMethod('cash');
+            component.cashReceivedBs.set(25);
+            fixture.detectChanges();
+            const block = (fixture.nativeElement as HTMLElement).querySelector(bigBlockSelector);
+            expect(block).not.toBeNull();
+            expect(block!.querySelector('.text-2xl.font-bold')).not.toBeNull();
+        });
+
+        it('H20. el mismo bloque grande se renderiza para QR, Efectivo+QR y Gift Card — un único estándar visual', async () => {
+            await createComponent(2500);
+
+            component.setPaymentMethod('qr');
+            component.qrReceivedBs.set(25);
+            fixture.detectChanges();
+            expect((fixture.nativeElement as HTMLElement).querySelector(bigBlockSelector)).not.toBeNull();
+
+            component.setPaymentMethod('cashQr');
+            component.mixedQrBs.set(10);
+            component.mixedCashReceivedBs.set(15);
+            fixture.detectChanges();
+            expect((fixture.nativeElement as HTMLElement).querySelector(bigBlockSelector)).not.toBeNull();
+
+            lookupByCode.and.returnValue(of(activeGiftCard(2500)));
+            component.setPaymentMethod('giftcard');
+            component.giftCardCodeInput.set('GC000001');
+            component.searchGiftCard();
+            fixture.detectChanges();
+            expect((fixture.nativeElement as HTMLElement).querySelector(bigBlockSelector)).not.toBeNull();
+        });
+    });
 });

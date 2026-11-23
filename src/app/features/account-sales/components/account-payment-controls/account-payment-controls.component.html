@@ -30,6 +30,26 @@
         ></button>
     </div>
 
+    <!-- Bloque grande único de resumen — mismo estándar visual para las 4 formas de pago
+         (ajuste visual/UX): amarillo = falta, verde = completo, azul = cambio/exceso. -->
+    <ng-template #flowBlock let-view>
+        <div class="p-4 rounded-md border-2 flex items-start gap-3" [class]="flowContainerClass(view)">
+            <i class="text-xl mt-0.5" [class]="flowIconClass(view)"></i>
+            <div class="flex-1 flex flex-col gap-1">
+                <span class="text-sm font-medium" [class]="flowTextClass(view)">{{ view.titleKey | translate }}</span>
+                <span class="text-2xl font-bold" [class]="flowTextClass(view)">{{ view.amountCents | money }}</span>
+                @if (view.noteKey) {
+                <span class="text-xs" [class]="flowTextClass(view)">{{ view.noteKey | translate }}</span>
+                } @for (line of view.lines ?? []; track line.labelKey) {
+                <div class="flex items-center justify-between text-sm" [class]="flowTextClass(view)">
+                    <span>{{ line.labelKey | translate }}</span>
+                    <span class="font-semibold">{{ line.amountCents | money }}</span>
+                </div>
+                }
+            </div>
+        </div>
+    </ng-template>
+
     <!-- Efectivo -->
     @if (paymentMethod() === 'cash') {
     <div class="flex flex-col gap-2">
@@ -42,19 +62,7 @@
             locale="es-BO"
         ></p-inputNumber>
 
-        @switch (cashFlow().severity) { @case ('warning') {
-        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
-            {{ "app.sales.summary.pendingLabel" | translate }}: {{ cashFlow().diffCents | money }}
-        </div>
-        } @case ('success') {
-        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
-            {{ "app.sales.summary.completeLabel" | translate }}
-        </div>
-        } @case ('info') {
-        <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
-            {{ "app.sales.summary.changeLabel" | translate }}: {{ cashFlow().diffCents | money }}
-        </div>
-        } }
+        <ng-container [ngTemplateOutlet]="flowBlock" [ngTemplateOutletContext]="{ $implicit: cashFlowView() }"></ng-container>
     </div>
     }
 
@@ -70,20 +78,7 @@
             locale="es-BO"
         ></p-inputNumber>
 
-        @switch (qrFlow().severity) { @case ('warning') {
-        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
-            {{ "app.sales.summary.pendingLabel" | translate }}: {{ qrFlow().diffCents | money }}
-        </div>
-        } @case ('success') {
-        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
-            {{ "app.sales.summary.completeLabel" | translate }}
-        </div>
-        } @case ('info') {
-        <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
-            <div>{{ "app.sales.summary.qrExcessLabel" | translate }}: {{ qrFlow().diffCents | money }}</div>
-            <div class="text-xs mt-1">{{ "app.sales.summary.qrExcessNote" | translate }}</div>
-        </div>
-        } }
+        <ng-container [ngTemplateOutlet]="flowBlock" [ngTemplateOutletContext]="{ $implicit: qrFlowView() }"></ng-container>
     </div>
     }
 
@@ -118,80 +113,8 @@
             ></p-inputNumber>
         </div>
 
-        <!-- Resumen grande de 3 estados, mismo lenguaje visual que el POS de Ventas
-             (ajuste visual/UX): amarillo = falta cobrar, verde = pago completo, azul = cambio. -->
         @if (mixedValid()) {
-        <div
-            class="p-4 rounded-md border-2 flex items-start gap-3"
-            [ngClass]="{
-                'bg-warning-soft border-warning': mixedCashFlow().severity === 'warning',
-                'bg-success-soft border-success': mixedCashFlow().severity === 'success',
-                'bg-info-soft border-info': mixedCashFlow().severity === 'info'
-            }"
-        >
-            <i
-                class="text-xl mt-0.5"
-                [ngClass]="{
-                    'fas fa-triangle-exclamation text-warning-dark': mixedCashFlow().severity === 'warning',
-                    'fas fa-circle-check text-success-dark': mixedCashFlow().severity === 'success',
-                    'fas fa-circle-info text-info-dark': mixedCashFlow().severity === 'info'
-                }"
-            ></i>
-            <div class="flex-1 flex flex-col gap-1">
-                <span
-                    class="text-sm font-medium"
-                    [ngClass]="{
-                        'text-warning-dark': mixedCashFlow().severity === 'warning',
-                        'text-success-dark': mixedCashFlow().severity === 'success',
-                        'text-info-dark': mixedCashFlow().severity === 'info'
-                    }"
-                >
-                    {{
-                        (mixedCashFlow().severity === 'warning'
-                            ? "app.sales.summary.pendingCashLabel"
-                            : mixedCashFlow().severity === 'success'
-                              ? "app.sales.summary.completeLabel"
-                              : "app.sales.summary.changeLabel"
-                        ) | translate
-                    }}
-                </span>
-                @if (mixedCashFlow().severity !== 'success') {
-                <span
-                    class="text-2xl font-bold"
-                    [ngClass]="{
-                        'text-warning-dark': mixedCashFlow().severity === 'warning',
-                        'text-info-dark': mixedCashFlow().severity === 'info'
-                    }"
-                >
-                    {{ mixedCashFlow().diffCents | money }}
-                </span>
-                } @else {
-                <span class="text-2xl font-bold text-success-dark">{{ targetCents() | money }}</span>
-                }
-                <div
-                    class="flex items-center justify-between text-sm"
-                    [ngClass]="{
-                        'text-warning-dark': mixedCashFlow().severity === 'warning',
-                        'text-success-dark': mixedCashFlow().severity === 'success',
-                        'text-info-dark': mixedCashFlow().severity === 'info'
-                    }"
-                >
-                    <span>{{ "app.sales.mixed.cashApplied" | translate }}</span>
-                    <span class="font-semibold">{{ mixedCashAppliedCents() | money }}</span>
-                </div>
-                <div
-                    class="flex items-center justify-between text-sm"
-                    [ngClass]="{
-                        'text-warning-dark': mixedCashFlow().severity === 'warning',
-                        'text-success-dark': mixedCashFlow().severity === 'success',
-                        'text-info-dark': mixedCashFlow().severity === 'info'
-                    }"
-                >
-                    <span>{{ "app.sales.payment.qr" | translate }}</span>
-                    <span class="font-semibold">{{ mixedQrCents() | money }}</span>
-                </div>
-            </div>
-        </div>
+        <ng-container [ngTemplateOutlet]="flowBlock" [ngTemplateOutletContext]="{ $implicit: mixedFlowView() }"></ng-container>
         }
     </div>
     }
@@ -237,15 +160,7 @@
             ></button>
         </div>
 
-        @if (giftCardRemainingCents() === 0) {
-        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
-            {{ "app.sales.giftCard.coveredLabel" | translate }}: {{ giftCardAppliedCents() | money }}
-        </div>
-        } @else {
-        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
-            {{ "app.sales.giftCard.differenceLabel" | translate : { amount: (giftCardRemainingCents() | money) } }}
-        </div>
-
+        @if (giftCardRemainingCents() > 0) {
         <div class="flex flex-col gap-2">
             <label class="text-sm font-medium">{{ "app.accountSales.payment.completeWith" | translate }}</label>
             <div class="flex gap-2">
@@ -276,19 +191,6 @@
                 currency="BOB"
                 locale="es-BO"
             ></p-inputNumber>
-            @switch (giftCardComplementCashFlow().severity) { @case ('warning') {
-            <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
-                {{ "app.sales.summary.pendingLabel" | translate }}: {{ giftCardComplementCashFlow().diffCents | money }}
-            </div>
-            } @case ('success') {
-            <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
-                {{ "app.sales.summary.completeLabel" | translate }}
-            </div>
-            } @case ('info') {
-            <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
-                {{ "app.sales.summary.changeLabel" | translate }}: {{ giftCardComplementCashFlow().diffCents | money }}
-            </div>
-            } }
         </div>
         } @else {
         <div class="flex flex-col gap-2">
@@ -300,22 +202,12 @@
                 currency="BOB"
                 locale="es-BO"
             ></p-inputNumber>
-            @switch (giftCardComplementQrFlow().severity) { @case ('warning') {
-            <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
-                {{ "app.sales.summary.pendingLabel" | translate }}: {{ giftCardComplementQrFlow().diffCents | money }}
-            </div>
-            } @case ('success') {
-            <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
-                {{ "app.sales.summary.completeLabel" | translate }}
-            </div>
-            } @case ('info') {
-            <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
-                <div>{{ "app.sales.summary.qrExcessLabel" | translate }}: {{ giftCardComplementQrFlow().diffCents | money }}</div>
-                <div class="text-xs mt-1">{{ "app.sales.summary.qrExcessNote" | translate }}</div>
-            </div>
-            } }
         </div>
         }
+        }
+
+        @if (giftCardFlowView(); as view) {
+        <ng-container [ngTemplateOutlet]="flowBlock" [ngTemplateOutletContext]="{ $implicit: view }"></ng-container>
         }
         }
     </div>
