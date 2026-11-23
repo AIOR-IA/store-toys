@@ -364,7 +364,9 @@ describe('ReportsDashboardComponent — filtro por método en la consulta', () =
             totalCents: bs(2880), discountCents: 0, cashCents: bs(580), qrCents: bs(300), giftCardCents: bs(2000),
             giftCardsIssuedCents: bs(4500), giftCardForfeitedCents: bs(300),
             giftCardIssuesCashCents: bs(3000), giftCardIssuesQrCents: bs(1500),
-            giftCardTopUpsCents: 0, giftCardTopUpsCashCents: 0, giftCardTopUpsQrCents: 0, products: {},
+            giftCardTopUpsCents: 0, giftCardTopUpsCashCents: 0, giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0, accountSalePaymentsCashCents: 0, accountSalePaymentsQrCents: 0, accountSalePaymentsGiftCardCents: 0,
+            products: {},
         } as DailySummary;
 
         const kpi = (labelKey: string): string => {
@@ -411,6 +413,7 @@ describe('ReportsDashboardComponent — filtro por método en la consulta', () =
             giftCardsIssuedCents: bs(300), giftCardForfeitedCents: 0,
             giftCardIssuesCashCents: bs(200), giftCardIssuesQrCents: bs(100),
             giftCardTopUpsCents: bs(75), giftCardTopUpsCashCents: bs(50), giftCardTopUpsQrCents: bs(25),
+            accountSalePaymentsCents: 0, accountSalePaymentsCashCents: 0, accountSalePaymentsQrCents: 0, accountSalePaymentsGiftCardCents: 0,
             products: {},
         } as DailySummary;
 

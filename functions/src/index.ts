@@ -47,3 +47,14 @@ export {
 // en backend: nunca abre `giftCardIssues`/`giftCardTopUps` al cliente (ver
 // comentario largo en sales-cashbox.ts).
 export { getSellerCashbox } from './sales-cashbox';
+
+// Ventas a Cuenta — nuevo módulo, FASE A (solo backend/modelo, sin UI
+// todavía; ver el comentario largo en account-sales.ts y
+// docs/architecture/mi-pimpollito-plan.md §26). Entidad completamente
+// separada de `sales`: nunca crea una Sale al completar el pago.
+export {
+    createAccountSale,
+    registerAccountPayment,
+    cancelAccountSale,
+    deliverAccountSale,
+} from './account-sales';

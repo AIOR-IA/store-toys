@@ -55,6 +55,24 @@ export interface DailySummary {
     giftCardTopUpsCashCents: number;
     giftCardTopUpsQrCents: number;
 
+    /**
+     * Abonos de Ventas a Cuenta (FASE E, nuevo módulo, plan §26.21): dinero
+     * NUEVO, mismo criterio que `giftCardsIssuedCents`/`giftCardTopUps*Cents`
+     * — nunca mercancía vendida (no toca `totalCents`/`cashCents`/`qrCents`,
+     * esos siguen siendo exclusivamente de `sales`). `accountSalePaymentsCents`
+     * = cash + qr + giftcard aplicada de TODOS los abonos del día (actividad
+     * de cuentas); el dinero nuevo real para caja es SOLO
+     * `accountSalePaymentsCashCents` + `accountSalePaymentsQrCents` —
+     * `accountSalePaymentsGiftCardCents` NUNCA es ingreso nuevo (ya se cobró
+     * al vender/recargar la tarjeta que se aplicó). Un resumen anterior a
+     * esta fase no tiene estos 4 campos: `dailySummaryConverter` los lee
+     * como `0`.
+     */
+    accountSalePaymentsCents: number;
+    accountSalePaymentsCashCents: number;
+    accountSalePaymentsQrCents: number;
+    accountSalePaymentsGiftCardCents: number;
+
     // Detalle por producto del día — solo los que se vendieron. Es la razón
     // de ser de esta colección: `items[]` de una venta no es agregable con
     // `sum()` (plan §8.7, §19). `totalCents` de cada producto es su importe a

@@ -1,0 +1,248 @@
+<app-title-bar [title]="'app.accountSales.detail.backTitle' | translate" backPath="/ventas-a-cuenta">
+    @if (canCancel()) {
+    <button
+        pButton
+        type="button"
+        class="p-button-danger p-button-outlined"
+        icon="fas fa-ban"
+        [label]="'app.accountSales.detail.cancelAction' | translate"
+        (click)="openCancelDialog()"
+    ></button>
+    }
+</app-title-bar>
+
+@if (loading()) {
+<app-spinner></app-spinner>
+} @else if (notFound()) {
+<app-items-not-found [message]="'app.accountSales.detail.notFound'"></app-items-not-found>
+} @else if (accountSale()) {
+<div class="flex flex-col gap-6">
+    <!-- Cabecera (prompt §19) -->
+    <div class="card p-4 grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div>
+            <div class="text-xs text-gray-500 uppercase font-medium">
+                {{ "app.accountSales.detail.code" | translate }}
+            </div>
+            <div class="font-mono text-lg">{{ accountSale()!.code }}</div>
+        </div>
+        <div>
+            <div class="text-xs text-gray-500 uppercase font-medium">
+                {{ "app.accountSales.detail.customer" | translate }}
+            </div>
+            <div class="text-lg">{{ accountSale()!.customerName }}</div>
+        </div>
+        <div>
+            <div class="text-xs text-gray-500 uppercase font-medium">
+                {{ "app.accountSales.detail.status" | translate }}
+            </div>
+            <p-tag
+                [value]="('app.accountSales.status.' + accountSale()!.status) | translate"
+                [severity]="statusSeverity(accountSale()!.status)"
+            ></p-tag>
+        </div>
+        <div>
+            <div class="text-xs text-gray-500 uppercase font-medium">
+                {{ "app.accountSales.detail.createdAt" | translate }}
+            </div>
+            <div>{{ accountSale()!.createdAt.toDate() | date : "dd/MM/yyyy HH:mm" }}</div>
+            <div class="text-sm text-gray-500">
+                {{ "app.accountSales.detail.createdBy" | translate }}: {{ accountSale()!.createdByName }}
+            </div>
+        </div>
+    </div>
+
+    <!-- Resumen financiero (prompt §20) -->
+    <div class="card p-4">
+        <div class="text-sm font-semibold text-gray-700 mb-3">
+            {{ "app.accountSales.detail.financialTitle" | translate }}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="rounded-lg border border-gray-200 px-4 py-3">
+                <div class="text-xs text-gray-500 uppercase font-medium">
+                    {{ "app.accountSales.detail.total" | translate }}
+                </div>
+                <div class="text-xl font-semibold">{{ accountSale()!.totalCents | money }}</div>
+            </div>
+            <div class="rounded-lg border border-gray-200 px-4 py-3">
+                <div class="text-xs text-gray-500 uppercase font-medium">
+                    {{ "app.accountSales.detail.paid" | translate }}
+                </div>
+                <div class="text-xl font-semibold">{{ accountSale()!.paidCents | money }}</div>
+            </div>
+            <div
+                class="rounded-lg border-2 px-4 py-3"
+                [class.border-amber-400]="accountSale()!.status === 'PENDING'"
+                [class.border-green-500]="accountSale()!.status !== 'PENDING'"
+            >
+                <div class="text-xs text-gray-500 uppercase font-medium">
+                    {{ "app.accountSales.detail.balance" | translate }}
+                </div>
+                <div class="text-2xl font-bold">{{ accountSale()!.balanceCents | money }}</div>
+            </div>
+        </div>
+        @if (accountSale()!.status === 'PAID') {
+        <div class="mt-3 rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-green-800 font-semibold">
+            <i class="fas fa-box-open mr-2"></i>{{ "app.accountSales.readyForDelivery" | translate }}
+        </div>
+        }
+        @if (accountSale()!.status === 'DELIVERED') {
+        <div class="mt-3 rounded-lg bg-blue-50 border border-blue-200 px-4 py-2 text-blue-800">
+            <div class="font-semibold"><i class="fas fa-check-circle mr-2"></i>{{ "app.accountSales.detail.deliveredInfo.title" | translate }}</div>
+            <div class="text-sm mt-1">
+                {{ "app.accountSales.detail.deliveredInfo.by" | translate }}: {{ accountSale()!.deliveredByName }}
+            </div>
+            <div class="text-sm">
+                {{ "app.accountSales.detail.deliveredInfo.at" | translate }}:
+                {{ accountSale()!.deliveredAt?.toDate() | date : "dd/MM/yyyy HH:mm" }}
+            </div>
+        </div>
+        }
+        @if (accountSale()!.status === 'CANCELLED') {
+        <div class="mt-3 rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-red-800">
+            <div class="font-semibold"><i class="fas fa-ban mr-2"></i>{{ "app.accountSales.detail.cancelledInfo.title" | translate }}</div>
+            <div class="text-sm mt-1">
+                {{ "app.accountSales.detail.cancelledInfo.by" | translate }}: {{ accountSale()!.cancelledByName }}
+            </div>
+            <div class="text-sm">
+                {{ "app.accountSales.detail.cancelledInfo.at" | translate }}:
+                {{ accountSale()!.cancelledAt?.toDate() | date : "dd/MM/yyyy HH:mm" }}
+            </div>
+            <div class="text-sm">
+                {{ "app.accountSales.detail.cancelledInfo.reason" | translate }}: {{ accountSale()!.cancelReason }}
+            </div>
+            <div class="text-sm mt-1 font-semibold">{{ "app.accountSales.detail.cancelledInfo.neverDeliver" | translate }}</div>
+        </div>
+        }
+        @if (canRegisterPayment() || canDeliver()) {
+        <div class="mt-3 flex justify-end gap-2">
+            @if (canRegisterPayment()) {
+            <button
+                pButton
+                type="button"
+                icon="fas fa-hand-holding-dollar"
+                [label]="'app.accountSales.detail.registerPayment' | translate"
+                (click)="openRegisterPayment()"
+            ></button>
+            }
+            @if (canDeliver()) {
+            <button
+                pButton
+                type="button"
+                class="p-button-success"
+                icon="fas fa-box-open"
+                [label]="'app.accountSales.detail.deliverAction' | translate"
+                (click)="openDeliverDialog()"
+            ></button>
+            }
+        </div>
+        }
+    </div>
+
+    <!-- Productos a entregar (prompt §21) -->
+    <div class="card p-4">
+        <div class="text-sm font-semibold text-gray-700 mb-3">
+            {{ "app.accountSales.detail.itemsTitle" | translate }}
+        </div>
+        <p-table [value]="accountSale()!.items" [responsiveLayout]="'scroll'" styleClass="p-datatable-sm">
+            <ng-template pTemplate="header">
+                <tr>
+                    <th>{{ "app.accountSales.detail.columns.code" | translate }}</th>
+                    <th>{{ "app.accountSales.detail.columns.concept" | translate }}</th>
+                    <th>{{ "app.accountSales.detail.columns.type" | translate }}</th>
+                    <th class="text-center">{{ "app.accountSales.detail.columns.quantity" | translate }}</th>
+                    <th class="text-right">{{ "app.accountSales.detail.columns.unitPrice" | translate }}</th>
+                    <th class="text-right">{{ "app.accountSales.detail.columns.subtotal" | translate }}</th>
+                </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-item>
+                <tr>
+                    <td class="font-mono text-sm">{{ itemCode(item) }}</td>
+                    <td>{{ itemName(item) }}</td>
+                    <td>{{ itemTypeLabel(item) }}</td>
+                    <td class="text-center">{{ item.quantity }}</td>
+                    <td class="text-right">{{ item.unitPriceCents | money }}</td>
+                    <td class="text-right">{{ item.subtotalCents | money }}</td>
+                </tr>
+            </ng-template>
+        </p-table>
+    </div>
+
+    <!-- Historial de abonos (prompt §22-§25) -->
+    <div class="card p-4">
+        <div class="text-sm font-semibold text-gray-700 mb-3">
+            {{ "app.accountSales.detail.paymentsTitle" | translate }}
+        </div>
+        @if (!paymentsLoading() && !payments().length) {
+        <p class="text-gray-500 text-sm">{{ "app.accountSales.detail.paymentsEmpty" | translate }}</p>
+        } @else {
+        <p-table [value]="payments()" [responsiveLayout]="'scroll'" styleClass="p-datatable-sm">
+            <ng-template pTemplate="header">
+                <tr>
+                    <th>{{ "app.accountSales.detail.paymentsColumns.date" | translate }}</th>
+                    <th>{{ "app.accountSales.detail.paymentsColumns.servedBy" | translate }}</th>
+                    <th>{{ "app.accountSales.detail.paymentsColumns.method" | translate }}</th>
+                    <th class="text-right">{{ "app.accountSales.detail.paymentsColumns.amount" | translate }}</th>
+                    <th class="text-right">{{ "app.accountSales.detail.paymentsColumns.balance" | translate }}</th>
+                    <th class="text-right">{{ "app.common.actions" | translate }}</th>
+                </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-payment>
+                <tr>
+                    <td>{{ payment.createdAt?.toDate() | date : "dd/MM/yyyy HH:mm" }}</td>
+                    <td>{{ payment.performedByName }}</td>
+                    <td>{{ paymentMethodsLabel(payment) }}</td>
+                    <td class="text-right">{{ payment.amountCents | money }}</td>
+                    <td class="text-right">{{ payment.balanceBeforeCents | money }} → {{ payment.balanceAfterCents | money }}</td>
+                    <td class="text-right">
+                        <button
+                            pButton
+                            type="button"
+                            icon="fas fa-print"
+                            class="p-button-text p-button-rounded"
+                            [pTooltip]="'app.accountSales.detail.reprintAction' | translate"
+                            (click)="printPayment(payment)"
+                        ></button>
+                    </td>
+                </tr>
+            </ng-template>
+        </p-table>
+        }
+
+        @if (paymentsLoading()) {
+        <app-spinner></app-spinner>
+        } @else if (paymentsHasMore()) {
+        <div class="flex justify-center mt-3">
+            <button
+                pButton
+                type="button"
+                class="p-button-text"
+                [label]="'app.accountSales.detail.loadMorePayments' | translate"
+                (click)="loadMorePayments()"
+            ></button>
+        </div>
+        }
+    </div>
+</div>
+}
+
+<app-register-account-payment-dialog
+    [visible]="registerPaymentVisible()"
+    (visibleChange)="registerPaymentVisible.set($event)"
+    [accountSale]="accountSale()"
+    (registered)="onPaymentRegistered()"
+></app-register-account-payment-dialog>
+
+<app-confirm-deliver-dialog
+    [visible]="deliverDialogVisible()"
+    (visibleChange)="deliverDialogVisible.set($event)"
+    [accountSale]="accountSale()"
+    (delivered)="onDelivered()"
+></app-confirm-deliver-dialog>
+
+<app-confirm-cancel-account-sale-dialog
+    [visible]="cancelDialogVisible()"
+    (visibleChange)="cancelDialogVisible.set($event)"
+    [accountSale]="accountSale()"
+    (cancelled)="onCancelled()"
+    (refresh)="onCancelled()"
+></app-confirm-cancel-account-sale-dialog>

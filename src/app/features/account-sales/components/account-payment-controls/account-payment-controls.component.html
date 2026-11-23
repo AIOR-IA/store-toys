@@ -1,0 +1,256 @@
+<div class="flex flex-col gap-4">
+    <div class="flex flex-wrap gap-2">
+        <button
+            pButton
+            type="button"
+            [label]="'app.sales.payment.cash' | translate"
+            [class.p-button-outlined]="paymentMethod() !== 'cash'"
+            (click)="setPaymentMethod('cash')"
+        ></button>
+        <button
+            pButton
+            type="button"
+            [label]="'app.sales.payment.qr' | translate"
+            [class.p-button-outlined]="paymentMethod() !== 'qr'"
+            (click)="setPaymentMethod('qr')"
+        ></button>
+        <button
+            pButton
+            type="button"
+            [label]="'app.sales.payment.cashQr' | translate"
+            [class.p-button-outlined]="paymentMethod() !== 'cashQr'"
+            (click)="setPaymentMethod('cashQr')"
+        ></button>
+        <button
+            pButton
+            type="button"
+            [label]="'app.sales.payment.giftcard' | translate"
+            [class.p-button-outlined]="paymentMethod() !== 'giftcard'"
+            (click)="setPaymentMethod('giftcard')"
+        ></button>
+    </div>
+
+    <!-- Efectivo -->
+    @if (paymentMethod() === 'cash') {
+    <div class="flex flex-col gap-2">
+        <label class="text-sm font-medium">{{ "app.sales.payment.received" | translate }}</label>
+        <p-inputNumber
+            [ngModel]="cashReceivedBs()"
+            (ngModelChange)="cashReceivedBs.set($event)"
+            mode="currency"
+            currency="BOB"
+            locale="es-BO"
+        ></p-inputNumber>
+
+        @switch (cashFlow().severity) { @case ('warning') {
+        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+            {{ "app.sales.summary.pendingLabel" | translate }}: {{ cashFlow().diffCents | money }}
+        </div>
+        } @case ('success') {
+        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
+            {{ "app.sales.summary.completeLabel" | translate }}
+        </div>
+        } @case ('info') {
+        <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
+            {{ "app.sales.summary.changeLabel" | translate }}: {{ cashFlow().diffCents | money }}
+        </div>
+        } }
+    </div>
+    }
+
+    <!-- QR -->
+    @if (paymentMethod() === 'qr') {
+    <div class="flex flex-col gap-2">
+        <label class="text-sm font-medium">{{ "app.sales.payment.qrReceived" | translate }}</label>
+        <p-inputNumber
+            [ngModel]="qrReceivedBs()"
+            (ngModelChange)="qrReceivedBs.set($event)"
+            mode="currency"
+            currency="BOB"
+            locale="es-BO"
+        ></p-inputNumber>
+
+        @switch (qrFlow().severity) { @case ('warning') {
+        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+            {{ "app.sales.summary.pendingLabel" | translate }}: {{ qrFlow().diffCents | money }}
+        </div>
+        } @case ('success') {
+        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
+            {{ "app.sales.summary.completeLabel" | translate }}
+        </div>
+        } @case ('info') {
+        <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
+            <div>{{ "app.sales.summary.qrExcessLabel" | translate }}: {{ qrFlow().diffCents | money }}</div>
+            <div class="text-xs mt-1">{{ "app.sales.summary.qrExcessNote" | translate }}</div>
+        </div>
+        } }
+    </div>
+    }
+
+    <!-- Efectivo + QR -->
+    @if (paymentMethod() === 'cashQr') {
+    <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.sales.mixed.qrAmount" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="mixedQrBs()"
+                (ngModelChange)="mixedQrBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+            ></p-inputNumber>
+        </div>
+
+        @if (!mixedValid() && mixedQrCents() > 0) {
+        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+            {{ "app.sales.mixed.invalidQr" | translate }}
+        </div>
+        }
+
+        <div class="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-sm">
+            {{ "app.sales.mixed.cashApplied" | translate }}: {{ mixedCashAppliedCents() | money }}
+        </div>
+
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.sales.payment.received" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="mixedCashReceivedBs()"
+                (ngModelChange)="mixedCashReceivedBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+            ></p-inputNumber>
+        </div>
+        @if (mixedChangeCents() > 0) {
+        <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
+            {{ "app.sales.payment.change" | translate }}: {{ mixedChangeCents() | money }}
+        </div>
+        }
+    </div>
+    }
+
+    <!-- Gift Card -->
+    @if (paymentMethod() === 'giftcard') {
+    <div class="flex flex-col gap-3">
+        @if (!giftCard()) {
+        <div class="flex gap-2">
+            <input
+                pInputText
+                [ngModel]="giftCardCodeInput()"
+                (ngModelChange)="giftCardCodeInput.set($event)"
+                (keyup.enter)="searchGiftCard()"
+                [placeholder]="'app.sales.giftCard.placeholder' | translate"
+                class="flex-1"
+            />
+            <button
+                pButton
+                type="button"
+                [label]="'app.sales.giftCard.search' | translate"
+                [disabled]="giftCardSearching()"
+                (click)="searchGiftCard()"
+            ></button>
+        </div>
+        @if (giftCardError()) {
+        <div class="text-sm text-red-600">{{ giftCardError()! | translate }}</div>
+        }
+        } @else {
+        <div class="rounded-lg border border-gray-200 px-3 py-2 flex items-center justify-between">
+            <div>
+                <div class="font-mono text-sm">{{ giftCard()!.cardCode }}</div>
+                <div class="text-xs text-gray-500">
+                    {{ "app.sales.giftCard.balanceLabel" | translate }}: {{ giftCardBalanceCents() | money }}
+                </div>
+            </div>
+            <button
+                pButton
+                type="button"
+                class="p-button-text"
+                [label]="'app.sales.giftCard.change' | translate"
+                (click)="clearGiftCard()"
+            ></button>
+        </div>
+
+        @if (giftCardRemainingCents() === 0) {
+        <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
+            {{ "app.sales.giftCard.coveredLabel" | translate }}: {{ giftCardAppliedCents() | money }}
+        </div>
+        } @else {
+        <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+            {{ "app.sales.giftCard.differenceLabel" | translate : { amount: (giftCardRemainingCents() | money) } }}
+        </div>
+
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.accountSales.payment.completeWith" | translate }}</label>
+            <div class="flex gap-2">
+                <button
+                    pButton
+                    type="button"
+                    [label]="'app.sales.payment.cash' | translate"
+                    [class.p-button-outlined]="giftCardDifferenceMethod() !== 'cash'"
+                    (click)="setGiftCardDifferenceMethod('cash')"
+                ></button>
+                <button
+                    pButton
+                    type="button"
+                    [label]="'app.sales.payment.qr' | translate"
+                    [class.p-button-outlined]="giftCardDifferenceMethod() !== 'qr'"
+                    (click)="setGiftCardDifferenceMethod('qr')"
+                ></button>
+            </div>
+        </div>
+
+        @if (giftCardDifferenceMethod() === 'cash') {
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.sales.payment.received" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="giftCardComplementCashReceivedBs()"
+                (ngModelChange)="giftCardComplementCashReceivedBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+            ></p-inputNumber>
+            @switch (giftCardComplementCashFlow().severity) { @case ('warning') {
+            <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+                {{ "app.sales.summary.pendingLabel" | translate }}: {{ giftCardComplementCashFlow().diffCents | money }}
+            </div>
+            } @case ('success') {
+            <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
+                {{ "app.sales.summary.completeLabel" | translate }}
+            </div>
+            } @case ('info') {
+            <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
+                {{ "app.sales.summary.changeLabel" | translate }}: {{ giftCardComplementCashFlow().diffCents | money }}
+            </div>
+            } }
+        </div>
+        } @else {
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.sales.payment.qrReceived" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="giftCardComplementQrBs()"
+                (ngModelChange)="giftCardComplementQrBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+            ></p-inputNumber>
+            @switch (giftCardComplementQrFlow().severity) { @case ('warning') {
+            <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 px-3 py-2 text-sm">
+                {{ "app.sales.summary.pendingLabel" | translate }}: {{ giftCardComplementQrFlow().diffCents | money }}
+            </div>
+            } @case ('success') {
+            <div class="rounded-lg bg-green-50 border border-green-300 text-green-800 px-3 py-2 text-sm">
+                {{ "app.sales.summary.completeLabel" | translate }}
+            </div>
+            } @case ('info') {
+            <div class="rounded-lg bg-blue-50 border border-blue-300 text-blue-800 px-3 py-2 text-sm">
+                <div>{{ "app.sales.summary.qrExcessLabel" | translate }}: {{ giftCardComplementQrFlow().diffCents | money }}</div>
+                <div class="text-xs mt-1">{{ "app.sales.summary.qrExcessNote" | translate }}</div>
+            </div>
+            } }
+        </div>
+        }
+        }
+        }
+    </div>
+    }
+</div>

@@ -144,7 +144,9 @@ export class ReportsDashboardComponent implements OnInit {
                 t.giftCardIssuesCashCents +
                 t.giftCardIssuesQrCents +
                 t.giftCardTopUpsCashCents +
-                t.giftCardTopUpsQrCents
+                t.giftCardTopUpsQrCents +
+                t.accountSalePaymentsCashCents +
+                t.accountSalePaymentsQrCents
         );
     });
 

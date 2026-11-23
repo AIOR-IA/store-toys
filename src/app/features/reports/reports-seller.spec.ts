@@ -138,6 +138,10 @@ describe('Reportes por vendedor — fórmulas', () => {
             giftCardTopUpsCents: 0,
             giftCardTopUpsCashCents: 0,
             giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0,
+            accountSalePaymentsCashCents: 0,
+            accountSalePaymentsQrCents: 0,
+            accountSalePaymentsGiftCardCents: 0,
             products: {},
         } as DailySummary;
 

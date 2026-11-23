@@ -62,6 +62,18 @@ export interface RangeTotals {
     giftCardTopUpsCents: number;
     giftCardTopUpsCashCents: number;
     giftCardTopUpsQrCents: number;
+    /**
+     * Abonos de Ventas a Cuenta (FASE E, nuevo módulo, plan §26.21): dinero
+     * NUEVO, mismo criterio que `giftCardTopUps*Cents` — nunca mercancía
+     * vendida, nunca se mezcla con `totalCents`/`cashCents`/`qrCents` (esos
+     * siguen siendo EXCLUSIVAMENTE de `sales`). `accountSalePaymentsGiftCardCents`
+     * nunca es ingreso nuevo (la Gift Card aplicada ya se cobró al
+     * vender/recargar la tarjeta).
+     */
+    accountSalePaymentsCents: number;
+    accountSalePaymentsCashCents: number;
+    accountSalePaymentsQrCents: number;
+    accountSalePaymentsGiftCardCents: number;
     products: Record<string, { code: string; name: string; qty: number; totalCents: number }>;
     /** Simétrico a `products`, agrupado por nombre normalizado (rediseño del PDF ejecutivo, plan §18.4). */
     extras: Record<string, { name: string; qty: number; totalCents: number }>;
@@ -85,6 +97,10 @@ function emptyRangeTotals(): RangeTotals {
         giftCardTopUpsCents: 0,
         giftCardTopUpsCashCents: 0,
         giftCardTopUpsQrCents: 0,
+        accountSalePaymentsCents: 0,
+        accountSalePaymentsCashCents: 0,
+        accountSalePaymentsQrCents: 0,
+        accountSalePaymentsGiftCardCents: 0,
         products: {},
         extras: {},
         daysWithData: 0,
@@ -139,19 +155,32 @@ export function buildTopConcepts(t: Pick<RangeTotals, 'products' | 'extras'>): R
  * vender la tarjeta. La diferencia que se paga en efectivo/QR durante un canje
  * sí entra, porque ya está dentro de `cashCents`/`qrCents` de la venta.
  *
- * Recargas (Fase F, plan §18.6): `giftCardTopUpsCashCents`/`QrCents` son
- * OPCIONALES en la firma — `buildSellerBreakdown` (abajo) llama a esta misma
- * función con solo 4 campos, porque una recarga no tiene atribución por
- * vendedor disponible sin consultar `giftCardTopUps` (Rules cerradas, plan
- * §16.22) ni tocar Functions; para ese caso faltan y se tratan como `0` — NO
- * es un error, es "sin dato de recarga atribuible a este vendedor todavía".
+ * Recargas (Fase F, plan §18.6) y abonos de Ventas a Cuenta (FASE E, plan
+ * §26.21): `giftCardTopUpsCashCents`/`QrCents` y
+ * `accountSalePaymentsCashCents`/`QrCents` son OPCIONALES en la firma —
+ * `buildSellerBreakdown` (abajo) llama a esta misma función con solo 4
+ * campos, porque ni una recarga ni un abono a cuenta tienen atribución por
+ * vendedor disponible en esta consulta (una recarga sin abrir
+ * `giftCardTopUps`, Rules cerradas; un abono sin una consulta/Function nueva
+ * sobre `accountSalePayments`, fuera de alcance — mismo criterio ya
+ * documentado y dejado así a propósito en la Fase F); para ese caso faltan y
+ * se tratan como `0` — NO es un error, es "sin dato atribuible a este
+ * vendedor todavía". `accountSalePaymentsGiftCardCents` NUNCA entra aquí:
+ * la Gift Card aplicada en un abono no es dinero nuevo.
  */
 export function receivedTotals(
     t: Pick<RangeTotals, 'cashCents' | 'qrCents' | 'giftCardIssuesCashCents' | 'giftCardIssuesQrCents'> &
-        Partial<Pick<RangeTotals, 'giftCardTopUpsCashCents' | 'giftCardTopUpsQrCents'>>,
+        Partial<
+            Pick<
+                RangeTotals,
+                'giftCardTopUpsCashCents' | 'giftCardTopUpsQrCents' | 'accountSalePaymentsCashCents' | 'accountSalePaymentsQrCents'
+            >
+        >,
 ): { cashCents: number; qrCents: number; totalCents: number } {
-    const cashCents = t.cashCents + t.giftCardIssuesCashCents + (t.giftCardTopUpsCashCents ?? 0);
-    const qrCents = t.qrCents + t.giftCardIssuesQrCents + (t.giftCardTopUpsQrCents ?? 0);
+    const cashCents =
+        t.cashCents + t.giftCardIssuesCashCents + (t.giftCardTopUpsCashCents ?? 0) + (t.accountSalePaymentsCashCents ?? 0);
+    const qrCents =
+        t.qrCents + t.giftCardIssuesQrCents + (t.giftCardTopUpsQrCents ?? 0) + (t.accountSalePaymentsQrCents ?? 0);
     return { cashCents, qrCents, totalCents: cashCents + qrCents };
 }
 
@@ -318,6 +347,10 @@ export function mergeDailySummaries(summaries: DailySummary[]): RangeTotals {
         totals.giftCardTopUpsCents += summary.giftCardTopUpsCents;
         totals.giftCardTopUpsCashCents += summary.giftCardTopUpsCashCents;
         totals.giftCardTopUpsQrCents += summary.giftCardTopUpsQrCents;
+        totals.accountSalePaymentsCents += summary.accountSalePaymentsCents;
+        totals.accountSalePaymentsCashCents += summary.accountSalePaymentsCashCents;
+        totals.accountSalePaymentsQrCents += summary.accountSalePaymentsQrCents;
+        totals.accountSalePaymentsGiftCardCents += summary.accountSalePaymentsGiftCardCents;
         totals.daysWithData += 1;
 
         for (const [productId, entry] of Object.entries(summary.products ?? {})) {

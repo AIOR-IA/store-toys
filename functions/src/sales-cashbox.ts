@@ -16,8 +16,13 @@ import { dailySellerSummaryRef } from './daily-seller-summary';
  * - admin SIN `sellerId` (caso "Todos"): `dailySummaries/{dateKey}` — MISMA
  *   fórmula que ya usa Reportes (`receivedTotals` en `reports.service.ts`,
  *   frontend): `cashCents = cashCents + giftCardIssuesCashCents +
- *   giftCardTopUpsCashCents` (ídem QR). No es una definición nueva: es la
- *   única fórmula aprobada de "dinero nuevo recibido", reutilizada tal cual.
+ *   giftCardTopUpsCashCents + accountSalePaymentsCashCents` (ídem QR). No es
+ *   una definición nueva: es la única fórmula aprobada de "dinero nuevo
+ *   recibido", reutilizada tal cual — extendida en FASE E (plan §26.21) con
+ *   los abonos de Ventas a Cuenta, EXACTAMENTE igual que ya se extendió con
+ *   las recargas de Gift Card en la Fase F. `accountSalePaymentsGiftCardCents`
+ *   nunca entra aquí: la Gift Card aplicada en un abono no es dinero nuevo
+ *   (ya se cobró al vender/recargar la tarjeta).
  *
  * Seguridad: igual que antes — vendedor SIEMPRE su propio UID (si pide
  * explícitamente otro, `permission-denied`, nunca se ignora en silencio);
@@ -89,11 +94,13 @@ export const getSellerCashbox = onCall<GetSellerCashboxData>({ region: REGION },
         cashCents:
             ((snap.get('cashCents') as number | undefined) ?? 0) +
             ((snap.get('giftCardIssuesCashCents') as number | undefined) ?? 0) +
-            ((snap.get('giftCardTopUpsCashCents') as number | undefined) ?? 0),
+            ((snap.get('giftCardTopUpsCashCents') as number | undefined) ?? 0) +
+            ((snap.get('accountSalePaymentsCashCents') as number | undefined) ?? 0),
         qrCents:
             ((snap.get('qrCents') as number | undefined) ?? 0) +
             ((snap.get('giftCardIssuesQrCents') as number | undefined) ?? 0) +
-            ((snap.get('giftCardTopUpsQrCents') as number | undefined) ?? 0),
+            ((snap.get('giftCardTopUpsQrCents') as number | undefined) ?? 0) +
+            ((snap.get('accountSalePaymentsQrCents') as number | undefined) ?? 0),
     };
     return result;
 });

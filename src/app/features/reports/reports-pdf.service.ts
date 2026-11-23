@@ -182,6 +182,7 @@ export class ReportsPdfService {
                 this.row(this.t('cash.fromSales'), this.money(t.cashCents)),
                 this.row(this.t('cash.fromGiftCards'), this.money(t.giftCardIssuesCashCents)),
                 this.row(this.t('cash.fromTopUps'), this.money(t.giftCardTopUpsCashCents)),
+                this.row(this.t('cash.fromAccountSales'), this.money(t.accountSalePaymentsCashCents)),
                 this.row(this.t('cash.total'), this.money(data.cashReceivedCents), true),
 
                 // ---- QR ----
@@ -189,7 +190,17 @@ export class ReportsPdfService {
                 this.row(this.t('qr.fromSales'), this.money(t.qrCents)),
                 this.row(this.t('qr.fromGiftCards'), this.money(t.giftCardIssuesQrCents)),
                 this.row(this.t('qr.fromTopUps'), this.money(t.giftCardTopUpsQrCents)),
+                this.row(this.t('qr.fromAccountSales'), this.money(t.accountSalePaymentsQrCents)),
                 this.row(this.t('qr.total'), this.money(data.qrReceivedCents), true),
+
+                // ---- Abonos de Ventas a Cuenta (FASE E, plan §26.21) ----
+                { ...line, margin: [0, 10, 0, 0] },
+                this.sectionTitle(this.t('accountSales.title')),
+                this.row(this.t('accountSales.total'), this.money(t.accountSalePaymentsCents), true),
+                this.row(this.translate.instant('app.sales.payment.cash'), this.money(t.accountSalePaymentsCashCents)),
+                this.row(this.translate.instant('app.sales.payment.qr'), this.money(t.accountSalePaymentsQrCents)),
+                this.row(this.translate.instant('app.sales.payment.giftcard'), this.money(t.accountSalePaymentsGiftCardCents)),
+                { text: this.t('accountSales.giftCardHint'), fontSize: 8, color: 'gray' },
 
                 // ---- Gift Card ----
                 this.sectionTitle(this.t('sections.giftCard')),

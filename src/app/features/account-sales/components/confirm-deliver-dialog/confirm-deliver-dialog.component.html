@@ -1,0 +1,65 @@
+<p-dialog
+    [visible]="visible()"
+    (visibleChange)="!$event && close()"
+    [modal]="true"
+    [style]="{ width: '28rem' }"
+    [breakpoints]="{ '640px': '95vw' }"
+    [draggable]="false"
+    [header]="'app.accountSales.detail.deliverDialog.title' | translate"
+>
+    @if (accountSale()) {
+    <div class="flex flex-col gap-4">
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-500">{{ "app.accountSales.detail.code" | translate }}</span>
+            <span class="font-mono">{{ accountSale()!.code }}</span>
+        </div>
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-500">{{ "app.accountSales.detail.customer" | translate }}</span>
+            <span>{{ accountSale()!.customerName }}</span>
+        </div>
+
+        <div class="flex flex-col gap-1">
+            <div class="text-xs text-gray-500 uppercase font-medium">
+                {{ "app.accountSales.detail.deliverDialog.itemsTitle" | translate }}
+            </div>
+            <ul class="flex flex-col gap-1 text-sm">
+                @for (item of accountSale()!.items; track $index) {
+                <li class="flex justify-between gap-2">
+                    <span>{{ item.quantity }}x {{ itemName(item) }}</span>
+                    <span class="text-gray-500">{{ itemTypeLabel(item) }}</span>
+                </li>
+                }
+            </ul>
+        </div>
+
+        <div class="text-sm text-gray-700">
+            {{ "app.accountSales.detail.deliverDialog.message" | translate }}
+        </div>
+
+        @if (errorMessage()) {
+        <div class="rounded-lg bg-red-50 border border-red-300 text-red-800 px-3 py-2 text-sm">
+            {{ errorMessage() }}
+        </div>
+        }
+
+        <div class="flex justify-end gap-2">
+            <button
+                pButton
+                type="button"
+                class="p-button-text"
+                [label]="'app.common.cancel' | translate"
+                [disabled]="submitting()"
+                (click)="close()"
+            ></button>
+            <button
+                pButton
+                type="button"
+                [label]="'app.accountSales.detail.deliverDialog.confirm' | translate"
+                [loading]="submitting()"
+                [disabled]="submitting()"
+                (click)="confirm()"
+            ></button>
+        </div>
+    </div>
+    }
+</p-dialog>

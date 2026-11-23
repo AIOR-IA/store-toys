@@ -226,6 +226,35 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Ventas a Cuenta — nuevo módulo (docs/architecture/mi-pimpollito-plan.md §26).
+    //
+    // FASE B (listado + búsqueda + detalle, admin y vendedor por igual): ahora SÍ hace falta
+    // lectura directa desde Angular — `accountSales`/`accountSalePayments` pasan a
+    // `allow get, list: if isStaff()`, exactamente el mismo criterio que ya usan `products`/
+    // `giftCards` (el catálogo/mostrador lo necesitan ambos roles). La escritura sigue
+    // EXCLUSIVAMENTE por Cloud Functions/Admin SDK: `allow create, update, delete: if false`
+    // sin excepción, ni para admin — `createAccountSale`/`registerAccountPayment`/
+    // `cancelAccountSale`/`deliverAccountSale` (Fase A) son las únicas vías de escritura,
+    // mismo motivo que ya justifica esto en `sales`/`giftCards` — el total, el stock
+    // reservado y el saldo nacen de transacciones que primero LEEN el estado real.
+    match /accountSales/{code} {
+      allow get, list: if isStaff();
+      allow create, update, delete: if false;
+    }
+    match /accountSalePayments/{paymentId} {
+      allow get, list: if isStaff();
+      allow create, update, delete: if false;
+    }
+    // Colecciones técnicas — SIGUEN cerradas por completo: ningún consumidor real desde
+    // Angular en esta fase ni en la anterior, mismo criterio que `giftCardTopUps`/
+    // `dailySellerSummaries` ("sin consumidor real todavía"). Nunca se abren "por si acaso".
+    match /accountSaleCodeCounters/{counterId} {
+      allow read, write: if false;
+    }
+    match /accountSaleRequests/{requestId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

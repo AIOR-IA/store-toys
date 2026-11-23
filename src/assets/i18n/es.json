@@ -97,6 +97,7 @@
       "products": "Productos",
       "giftcards": "Gift Cards",
       "users": "Usuarios",
+      "accountSales": "Ventas a cuenta",
       "reports": "Reportes"
     },
     "users": {
@@ -617,6 +618,162 @@
         "reprint": "Reimprimir recibo"
       }
     },
+    "accountSales": {
+      "title": "Ventas a cuenta",
+      "list": "Listado de ventas a cuenta",
+      "newAction": "Nueva venta a cuenta",
+      "searchPlaceholder": "Buscar por código o cliente",
+      "viewDetail": "Ver detalle",
+      "readyForDelivery": "Listo para entregar",
+      "moreItemsSuffix": "más",
+      "empty": "No hay ventas a cuenta registradas.",
+      "emptySearch": "No se encontraron ventas a cuenta.",
+      "payment": {
+        "completeWith": "Completar con"
+      },
+      "receipt": {
+        "title": "Comprobante de Venta a Cuenta",
+        "number": "Código",
+        "date": "Fecha del abono",
+        "client": "Cliente",
+        "servedBy": "Atendió",
+        "statusAfterLabel": "Estado de la cuenta después del pago",
+        "itemsCompactLabel": "Productos apartados",
+        "totalPurchase": "Total de la compra",
+        "paymentToday": "Abono realizado hoy",
+        "previousPaid": "Pago acumulado anterior",
+        "totalPaid": "Total pagado",
+        "balancePending": "Saldo pendiente",
+        "pendingWarning": "Productos pendientes de entrega hasta completar el pago.",
+        "completeTitle": "PAGO COMPLETADO",
+        "readyForDeliveryNote": "PRODUCTOS LISTOS PARA ENTREGA",
+        "printAction": "Imprimir comprobante"
+      },
+      "errors": {
+        "permissionDenied": "No tienes permiso para realizar esta acción.",
+        "notFound": "No se encontró esta venta a cuenta.",
+        "network": "Problema de conexión. Intenta nuevamente."
+      },
+      "create": {
+        "title": "Nueva venta a cuenta",
+        "customerLabel": "Nombre del cliente",
+        "customerPlaceholder": "Nombre del cliente",
+        "customerRequired": "El nombre del cliente es obligatorio.",
+        "emptyCart": "Agrega al menos un producto o un extra para crear la cuenta.",
+        "accountTotal": "Total de la cuenta",
+        "firstPaymentLabel": "Primer abono",
+        "firstPaymentRequired": "El primer abono es obligatorio y debe ser mayor a 0.",
+        "firstPaymentExceedsTotal": "El primer abono no puede superar el total de la cuenta.",
+        "balanceAfterLabel": "Saldo después del primer abono",
+        "summaryTitle": "Resumen antes de crear",
+        "confirm": "Crear venta a cuenta",
+        "creating": "Creando...",
+        "retryPayment": "Reintentar abono",
+        "partialFailureTitle": "La venta a cuenta {{code}} fue creada, pero el primer abono no pudo registrarse.",
+        "partialFailureHint": "Puedes reintentar el abono ahora, o hacerlo después desde el detalle de la cuenta.",
+        "successTitle": "Venta a cuenta creada correctamente.",
+        "goToDetail": "Ver detalle"
+      },
+      "columns": {
+        "code": "Código",
+        "customer": "Cliente",
+        "items": "Productos",
+        "total": "Total",
+        "paid": "Pagado",
+        "balance": "Saldo",
+        "status": "Estado",
+        "date": "Fecha"
+      },
+      "status": {
+        "PENDING": "Pendiente",
+        "PAID": "Pagado",
+        "DELIVERED": "Entregado",
+        "CANCELLED": "Cancelado"
+      },
+      "filters": {
+        "all": "Todos",
+        "PENDING": "Pendiente",
+        "PAID": "Pagado",
+        "DELIVERED": "Entregado",
+        "CANCELLED": "Cancelado"
+      },
+      "detail": {
+        "backTitle": "Ventas a cuenta",
+        "notFound": "No se encontró esta venta a cuenta.",
+        "code": "Código",
+        "customer": "Cliente",
+        "status": "Estado",
+        "createdAt": "Creada",
+        "createdBy": "Creada por",
+        "financialTitle": "Resumen financiero",
+        "total": "Total",
+        "paid": "Pagado",
+        "balance": "Saldo pendiente",
+        "itemsTitle": "Productos a entregar",
+        "typeProduct": "Producto",
+        "typeExtra": "Extra",
+        "columns": {
+          "code": "Código",
+          "concept": "Producto / Concepto",
+          "type": "Tipo",
+          "quantity": "Cantidad",
+          "unitPrice": "Precio unitario",
+          "subtotal": "Subtotal"
+        },
+        "paymentsTitle": "Historial de abonos",
+        "paymentsEmpty": "No hay abonos registrados todavía.",
+        "paymentsColumns": {
+          "date": "Fecha",
+          "servedBy": "Atendió",
+          "method": "Forma de pago",
+          "amount": "Monto",
+          "balance": "Saldo"
+        },
+        "loadMorePayments": "Cargar más abonos",
+        "registerPayment": "Registrar abono",
+        "printAction": "Imprimir",
+        "reprintAction": "Reimprimir comprobante",
+        "paymentDialog": {
+          "title": "Registrar abono",
+          "amountLabel": "Monto a abonar",
+          "amountRequired": "El monto a abonar es obligatorio y debe ser mayor a 0.",
+          "amountExceedsBalance": "El monto a abonar no puede superar el saldo pendiente.",
+          "balanceAfterLabel": "Saldo después de este abono",
+          "confirm": "Registrar abono",
+          "successTitle": "Abono registrado correctamente."
+        },
+        "deliverAction": "Confirmar entrega",
+        "cancelAction": "Cancelar venta a cuenta",
+        "deliverDialog": {
+          "title": "Confirmar entrega",
+          "itemsTitle": "Productos a entregar",
+          "message": "Confirma que todos los productos de esta venta a cuenta fueron entregados físicamente al cliente.",
+          "confirm": "Confirmar entrega",
+          "successTitle": "Entrega confirmada correctamente."
+        },
+        "cancelDialog": {
+          "title": "Cancelar venta a cuenta",
+          "itemsTitle": "Productos reservados",
+          "warning": "Esta acción cancelará la venta a cuenta y devolverá los productos reservados al stock.",
+          "reasonLabel": "Motivo de cancelación",
+          "reasonRequired": "Escribe un motivo de cancelación.",
+          "confirm": "Confirmar cancelación",
+          "successTitle": "Venta a cuenta cancelada correctamente."
+        },
+        "deliveredInfo": {
+          "title": "ENTREGADO",
+          "by": "Entregado por",
+          "at": "Fecha de entrega"
+        },
+        "cancelledInfo": {
+          "title": "CANCELADO",
+          "by": "Cancelado por",
+          "at": "Fecha",
+          "reason": "Motivo",
+          "neverDeliver": "Estos productos NO deben entregarse."
+        }
+      }
+    },
     "reports": {
       "title": "Reportes",
       "subtitle": "Cierre de caja y consolidado financiero",
@@ -658,13 +815,20 @@
         "fromSales": "De ventas",
         "fromGiftCards": "De Gift Cards vendidas",
         "fromTopUps": "De recargas Gift Card",
+        "fromAccountSales": "De abonos Ventas a Cuenta",
         "total": "Total efectivo recibido"
       },
       "qr": {
         "fromSales": "De ventas",
         "fromGiftCards": "De Gift Cards vendidas",
         "fromTopUps": "De recargas Gift Card",
+        "fromAccountSales": "De abonos Ventas a Cuenta",
         "total": "Total QR recibido"
+      },
+      "accountSales": {
+        "title": "Abonos Ventas a Cuenta",
+        "total": "Total abonado",
+        "giftCardHint": "La Gift Card aplicada no es dinero nuevo: ya se cobró al vender/recargar la tarjeta."
       },
       "closing": {
         "title": "Resumen final",
@@ -676,7 +840,7 @@
       "identities": {
         "title": "Comprobación de consistencia",
         "merchandise": "Mercancía vendida = Σ pagos de las ventas",
-        "received": "Dinero recibido = (efectivo + QR de ventas) + (efectivo + QR de emisiones) + (efectivo + QR de recargas)",
+        "received": "Dinero recibido = (efectivo + QR de ventas) + (efectivo + QR de emisiones) + (efectivo + QR de recargas) + (efectivo + QR de abonos a cuenta)",
         "ok": "Cuadra",
         "mismatch": "No cuadra — revisa este rango manualmente.",
         "integrity": {

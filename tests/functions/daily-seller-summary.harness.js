@@ -96,6 +96,7 @@ const { registerGiftCard, activateGiftCard, cancelGiftCard, replaceGiftCard, top
     path.join(libDir, 'giftcards.js'),
 );
 const { getSellerCashbox } = require(path.join(libDir, 'sales-cashbox.js'));
+const { createAccountSale, registerAccountPayment } = require(path.join(libDir, 'account-sales.js'));
 
 // ---------- datos base ----------
 const todayKey = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
@@ -125,7 +126,13 @@ async function outcome(p) {
     }
 }
 const sellerSummary = (sellerId, dateKey = todayKey) => store.get(`dailySellerSummaries/${dateKey}_${sellerId}`);
+const summary = (dateKey = todayKey) => store.get(`dailySummaries/${dateKey}`);
 const bear2 = [{ productId: 'bear', quantity: 2 }];
+const bear2AS = [{ kind: 'PRODUCT', productId: 'bear', quantity: 2 }];
+let reqSeq = 0;
+const reqId = () => `req-${++reqSeq}`;
+let paySeq = 0;
+const payId = () => `pay-${++paySeq}`;
 
 let pass = 0,
     fail = 0;
@@ -270,6 +277,66 @@ const check = (name, cond, extra = '') => {
     }
     r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
     check('S22. 20 operaciones (ninguna "página" posible: 1 sola lectura) → total de las 20 (200)', r.ok && r.value.cashCents === 20000, JSON.stringify(r));
+
+    // ---------- FASE E — getSellerCashbox incluye abonos de Ventas a Cuenta ----------
+    console.log('\nE20-E22. getSellerCashbox (vendedor específico) incluye cash/qr de Account Sales, nunca Gift Card aplicada');
+    reset();
+    let asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'E20', items: bear2AS });
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 5000 }] });
+    r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
+    check('E20. cashbox de mariela incluye el abono cash (5000)', r.ok && r.value.cashCents === 5000 && r.value.qrCents === 0, JSON.stringify(r));
+
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'E21', items: bear2AS });
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'qr', amountCents: 6000 }] });
+    r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
+    check('E21. cashbox de mariela incluye el abono QR (6000)', r.ok && r.value.qrCents === 6000, JSON.stringify(r));
+
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'E22', items: bear2AS });
+    store.set('giftCards/GCE22', { status: 'ACTIVE', activeCycleId: 'cyE22', lastCycleId: 'cyE22', cycleNumber: 1, amountCents: 5000, balanceCents: 5000, balanceRevision: 0 });
+    store.set('giftCardIssues/cyE22', { status: 'active', cycleNumber: 1, balanceCents: 5000, balanceRevision: 0 });
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'giftcard', amountCents: 5000, giftCardId: 'GCE22', giftCardCycleId: 'cyE22' }] });
+    r = await outcome(call(getSellerCashbox, 'mariela', { dateKey: todayKey }));
+    check('E22. Gift Card aplicada en un abono NO aumenta la caja del vendedor (cash=0, qr=0)', r.ok && r.value.cashCents === 0 && r.value.qrCents === 0, JSON.stringify(r));
+
+    console.log('\nE23-E24. getSellerCashbox admin "Todos" incluye accountSalePayments cash/QR (ejemplo del prompt §15)');
+    reset();
+    await call(createSale, 'mariela', { saleId: 'E23-sale', items: bear2, payments: [{ method: 'cash', amountCents: 15000 }] }); // ventas normales cash: 150 (bear2 = 2 x 7500)
+    store.set('giftCards/GCE23', { status: 'AVAILABLE', amountCents: 10000, balanceCents: 0, balanceRevision: 0, cycleNumber: 0, activeCycleId: null });
+    await call(activateGiftCard, 'mariela', { code: 'GCE23', payments: [{ method: 'cash', amountCents: 10000 }] }); // activación cash: 100
+    store.set('giftCards/GCE23B', { status: 'ACTIVE', amountCents: 10000, balanceCents: 10000, balanceRevision: 0, cycleNumber: 1, activeCycleId: 'cyE23b' });
+    store.set('giftCardIssues/cyE23b', { status: 'active', cycleNumber: 1, balanceCents: 10000, balanceRevision: 0 });
+    await call(topUpGiftCard, 'mariela', { topUpId: 'tE23', code: 'GCE23B', payments: [{ method: 'cash', amountCents: 5000 }] }); // recarga cash: 50
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'E23', items: bear2AS }); // total 15000
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'cash', amountCents: 10000 }] }); // abono cash: 100
+    r = await outcome(call(getSellerCashbox, 'admin', { dateKey: todayKey }));
+    check('E23. admin "Todos": efectivo recibido = 150 + 100 + 50 + 100 = 400',
+        r.ok && r.value.cashCents === 40000, JSON.stringify([r, summary()]));
+
+    reset();
+    asRes = await call(createAccountSale, 'mariela', { accountSaleRequestId: reqId(), customerName: 'E24', items: bear2AS }); // total 15000
+    await call(registerAccountPayment, 'mariela', { accountPaymentId: payId(), accountSaleId: asRes.code, payments: [{ method: 'qr', amountCents: 10000 }] });
+    r = await outcome(call(getSellerCashbox, 'admin', { dateKey: todayKey }));
+    check('E24. admin "Todos": QR recibido incluye el abono (100)', r.ok && r.value.qrCents === 10000, JSON.stringify(r));
+
+    console.log('\nE25-E26. Documentos sin los campos nuevos de Fase E siguen funcionando, sin error (0, nunca NaN/undefined)');
+    reset();
+    await call(createSale, 'mariela', { saleId: 'E25-sale', items: bear2, payments: [{ method: 'cash', amountCents: 15000 }] });
+    r = await outcome(call(getSellerCashbox, 'admin', { dateKey: todayKey }));
+    check('E25. día SIN ningún abono a cuenta (campos accountSalePayments* ausentes): admin "Todos" sigue dando 150, sin error',
+        r.ok && r.value.cashCents === 15000, JSON.stringify(r));
+
+    reset();
+    store.set(`dailySummaries/${todayKey}`, {
+        dateKey: todayKey, monthKey: 'x', year: 2026, salesCount: 1, itemsCount: 2, totalCents: 15000, discountCents: 0,
+        cashCents: 15000, qrCents: 0, giftCardCents: 0, giftCardsIssuedCents: 0, giftCardForfeitedCents: 0,
+        giftCardIssuesCashCents: 0, giftCardIssuesQrCents: 0, products: {},
+        // Documento histórico: SIN giftCardTopUps*/accountSalePayments* en absoluto.
+    });
+    r = await outcome(call(getSellerCashbox, 'admin', { dateKey: todayKey }));
+    check('E26. documento histórico (anterior a Fase C/E, sin ninguno de los campos nuevos) sigue funcionando: 150, sin error',
+        r.ok && r.value.cashCents === 15000 && r.value.qrCents === 0, JSON.stringify(r));
 
     console.log(`\n${label}: ${pass} PASS, ${fail} FAIL`);
     if (fail > 0) process.exitCode = 1;

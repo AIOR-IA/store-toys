@@ -1,0 +1,104 @@
+<p-dialog
+    [visible]="visible()"
+    (visibleChange)="!$event && close()"
+    [modal]="true"
+    [style]="{ width: '32rem' }"
+    [breakpoints]="{ '640px': '95vw' }"
+    [draggable]="false"
+    [header]="'app.accountSales.detail.paymentDialog.title' | translate"
+>
+    @if (accountSale() && successfulPayment()) {
+    <!-- Éxito (FASE D, prompt §19): nunca imprime solo, el usuario decide. -->
+    <div class="flex flex-col gap-4">
+        <div class="flex items-center gap-2 text-green-700">
+            <i class="fas fa-circle-check text-2xl"></i>
+            <span class="font-semibold">{{ "app.accountSales.detail.paymentDialog.successTitle" | translate }}</span>
+        </div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.paymentDialog.amountLabel" | translate }}</span><span>{{ successfulPayment()!.amountCents | money }}</span></div>
+        <div class="flex justify-between text-sm font-semibold"><span>{{ "app.accountSales.detail.balance" | translate }}</span><span>{{ successfulPayment()!.balanceAfterCents | money }}</span></div>
+
+        <div class="flex justify-end gap-2">
+            <button
+                pButton
+                type="button"
+                icon="fas fa-print"
+                class="p-button-outlined"
+                [label]="'app.accountSales.receipt.printAction' | translate"
+                [loading]="printing()"
+                (click)="printReceipt()"
+            ></button>
+            <button pButton type="button" [label]="'app.common.close' | translate" (click)="close()"></button>
+        </div>
+    </div>
+    } @else if (accountSale()) {
+    <div class="flex flex-col gap-4">
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-500">{{ "app.accountSales.detail.code" | translate }}</span>
+            <span class="font-mono">{{ accountSale()!.code }}</span>
+        </div>
+        <div class="flex justify-between text-sm">
+            <span class="text-gray-500">{{ "app.accountSales.detail.customer" | translate }}</span>
+            <span>{{ accountSale()!.customerName }}</span>
+        </div>
+        <div class="flex justify-between text-sm font-semibold">
+            <span>{{ "app.accountSales.detail.balance" | translate }}</span>
+            <span>{{ accountSale()!.balanceCents | money }}</span>
+        </div>
+
+        @if (errorMessage()) {
+        <div class="rounded-lg bg-red-50 border border-red-300 text-red-800 px-3 py-2 text-sm">
+            {{ errorMessage() }}
+        </div>
+        }
+
+        <div class="flex flex-col gap-2">
+            <label class="text-sm font-medium">{{ "app.accountSales.detail.paymentDialog.amountLabel" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="amountBs()"
+                (ngModelChange)="amountBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+                styleClass="w-full"
+                inputStyleClass="w-full"
+            ></p-inputNumber>
+            @if (submitAttempted() && !amountValid()) {
+            <div class="text-sm text-red-600">
+                {{
+                    (amountCents() > accountSale()!.balanceCents
+                        ? "app.accountSales.detail.paymentDialog.amountExceedsBalance"
+                        : "app.accountSales.detail.paymentDialog.amountRequired"
+                    ) | translate
+                }}
+            </div>
+            }
+        </div>
+
+        @if (amountValid()) {
+        <app-account-payment-controls #paymentControls [targetCents]="amountCents()"></app-account-payment-controls>
+        }
+
+        <div class="flex justify-between text-sm font-semibold border-t border-gray-200 pt-3">
+            <span>{{ "app.accountSales.detail.paymentDialog.balanceAfterLabel" | translate }}</span>
+            <span>{{ balanceAfterCents() | money }}</span>
+        </div>
+
+        <div class="flex justify-end gap-2">
+            <button
+                pButton
+                type="button"
+                class="p-button-text"
+                [label]="'app.common.cancel' | translate"
+                (click)="close()"
+            ></button>
+            <button
+                pButton
+                type="button"
+                [label]="'app.accountSales.detail.paymentDialog.confirm' | translate"
+                [loading]="submitting()"
+                (click)="confirm()"
+            ></button>
+        </div>
+    </div>
+    }
+</p-dialog>

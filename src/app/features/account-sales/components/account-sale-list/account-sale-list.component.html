@@ -1,0 +1,101 @@
+<app-title-bar [title]="'app.accountSales.title' | translate">
+    <button
+        pButton
+        type="button"
+        icon="fas fa-plus"
+        [label]="'app.accountSales.newAction' | translate"
+        routerLink="nueva"
+    ></button>
+</app-title-bar>
+
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+    <app-filter-tab
+        [options]="filterOptions"
+        [selectedOption]="filter()"
+        (onChange)="onFilterChange($event)"
+    ></app-filter-tab>
+
+    <app-search-bar
+        [placeholder]="'app.accountSales.searchPlaceholder'"
+        [compact]="true"
+        (onSearch)="onSearch($event)"
+    ></app-search-bar>
+</div>
+
+@if (loading()) {
+<app-spinner></app-spinner>
+} @else if (!rows().length) {
+<app-items-not-found [message]="emptyStateMessage()"></app-items-not-found>
+} @else {
+<p-table [value]="rows()" [responsiveLayout]="'scroll'" styleClass="p-datatable-sm">
+    <ng-template pTemplate="header">
+        <tr>
+            <th>{{ "app.accountSales.columns.code" | translate }}</th>
+            <th>{{ "app.accountSales.columns.customer" | translate }}</th>
+            <th>{{ "app.accountSales.columns.items" | translate }}</th>
+            <th>{{ "app.accountSales.columns.total" | translate }}</th>
+            <th>{{ "app.accountSales.columns.paid" | translate }}</th>
+            <th>{{ "app.accountSales.columns.balance" | translate }}</th>
+            <th>{{ "app.accountSales.columns.status" | translate }}</th>
+            <th>{{ "app.accountSales.columns.date" | translate }}</th>
+            <th class="text-right">{{ "app.common.actions" | translate }}</th>
+        </tr>
+    </ng-template>
+    <ng-template pTemplate="body" let-row>
+        <tr>
+            <td class="font-mono text-sm">{{ row.code }}</td>
+            <td>{{ row.customerName }}</td>
+            <td class="max-w-xs">
+                <span class="text-sm" [pTooltip]="fullItemsLabel(row.items)">
+                    {{ compactItemsLabel(row.items) }}
+                    @if (extraItemsCount(row.items) > 0) {
+                    <span class="text-gray-500">
+                        +{{ extraItemsCount(row.items) }} {{ "app.accountSales.moreItemsSuffix" | translate }}
+                    </span>
+                    }
+                </span>
+            </td>
+            <td>{{ row.totalCents | money }}</td>
+            <td>{{ row.paidCents | money }}</td>
+            <td class="font-semibold">{{ row.balanceCents | money }}</td>
+            <td>
+                <p-tag
+                    [value]="('app.accountSales.status.' + row.status) | translate"
+                    [severity]="statusSeverity(row.status)"
+                ></p-tag>
+                @if (row.status === 'PAID') {
+                <div class="text-xs text-green-700 font-semibold mt-1">
+                    {{ "app.accountSales.readyForDelivery" | translate }}
+                </div>
+                }
+            </td>
+            <td>{{ row.createdAt?.toDate() | date : "dd/MM/yyyy" }}</td>
+            <td class="text-right">
+                <button
+                    pButton
+                    type="button"
+                    icon="fas fa-eye"
+                    class="p-button-text p-button-rounded"
+                    [pTooltip]="'app.accountSales.viewDetail' | translate"
+                    [routerLink]="[row.code]"
+                ></button>
+            </td>
+        </tr>
+    </ng-template>
+</p-table>
+}
+
+@if (hasLoadedOnce()) {
+<app-cards-paginator
+    [hasNextPage]="hasNext()"
+    [hasPreviousPage]="hasPrev()"
+    [total]="total()"
+    [currentCount]="rows().length"
+    [pageSizeOptions]="pageSizeOptions"
+    [pageSize]="pageSize()"
+    (onFirst)="goToFirstPage()"
+    (onNext)="onNextPage()"
+    (onPrevious)="onPrevPage()"
+    (onPageSizeChange)="onPageSizeChange($event)"
+></app-cards-paginator>
+}

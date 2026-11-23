@@ -465,6 +465,120 @@ describe('ReportsPdfService — recargas de Gift Card (Fase F)', () => {
 });
 
 /**
+ * Abonos de Ventas a Cuenta en el PDF (FASE E, plan §26.21, puntos 21-22 del
+ * pedido): bloque Efectivo/QR con la fila "De abonos Ventas a Cuenta" y un
+ * bloque propio "Abonos Ventas a Cuenta" — misma fuente (`rangeTotals`) que
+ * la pantalla, nunca una fórmula duplicada.
+ */
+describe('ReportsPdfService — abonos de Ventas a Cuenta (FASE E)', () => {
+    async function exportAndCapture(data: ReportPdfData): Promise<string> {
+        TestBed.configureTestingModule({
+            imports: [TranslateModule.forRoot()],
+            providers: [
+                CurrencyPipe,
+                { provide: SettingsService, useValue: { getSettings: () => of({ storeName: 'Mi Pimpollito', timezone: 'America/La_Paz' }) } },
+            ],
+        });
+        const pdfMakeMod = (await import('pdfmake/build/pdfmake')) as unknown as {
+            default: { createPdf: (doc: unknown) => unknown };
+        };
+        let doc: unknown;
+        spyOn(pdfMakeMod.default, 'createPdf').and.callFake(((d: unknown) => {
+            doc = d;
+            return { print: () => undefined };
+        }) as never);
+        await TestBed.inject(ReportsPdfService).export(data);
+        return JSON.stringify(doc);
+    }
+
+    const data = (overrides: Record<string, number> = {}): ReportPdfData =>
+        ({
+            fromKey: '2026-09-01',
+            toKey: '2026-09-01',
+            rangeTotals: zerosWith({
+                cashCents: 10000,
+                qrCents: 10000,
+                giftCardIssuesCashCents: 20000,
+                giftCardIssuesQrCents: 10000,
+                accountSalePaymentsCents: 9000,
+                accountSalePaymentsCashCents: 6000,
+                accountSalePaymentsQrCents: 2000,
+                accountSalePaymentsGiftCardCents: 1000,
+                ...overrides,
+            }),
+            cashReceivedCents: 36000,
+            qrReceivedCents: 22000,
+            moneyReceivedCents: 58000,
+            integrity: null,
+            integrityMismatch: false,
+            giftCardInventory: zeros(),
+            giftCardsSoldCount: 0,
+            topConcepts: [],
+            sellerScope: null,
+        }) as unknown as ReportPdfData;
+
+    it('E36. el PDF muestra el bloque "Abonos Ventas a Cuenta" con su título propio', async () => {
+        const text = await exportAndCapture(data());
+        expect(text).toContain('app.reports.accountSales.title');
+    });
+
+    it('E37. el PDF muestra el total abonado y su desglose cash/QR/Gift Card aplicada', async () => {
+        const text = await exportAndCapture(data());
+        expect(text).toContain('app.reports.accountSales.total');
+        expect(text).toContain('90.00'); // 9000 centavos, total abonado
+        expect(text).toContain('60.00'); // cash
+        expect(text).toContain('20.00'); // qr
+        expect(text).toContain('10.00'); // gift card aplicada
+    });
+
+    it('E38. el bloque Efectivo y el bloque QR incluyen la fila "De abonos Ventas a Cuenta"', async () => {
+        const text = await exportAndCapture(data());
+        expect(text).toContain('app.reports.cash.fromAccountSales');
+        expect(text).toContain('app.reports.qr.fromAccountSales');
+    });
+
+    it('E39. sin ningún abono (todo en 0): el bloque sigue apareciendo, con montos en 0,00 Bs, sin romper nada', async () => {
+        const text = await exportAndCapture(
+            data({
+                accountSalePaymentsCents: 0,
+                accountSalePaymentsCashCents: 0,
+                accountSalePaymentsQrCents: 0,
+                accountSalePaymentsGiftCardCents: 0,
+            }),
+        );
+        expect(text).toContain('app.reports.accountSales.title');
+        expect(text).toContain('0.00');
+    });
+
+    it('E40. el valor final (TOTAL DINERO INGRESADO A CAJA) ya incluye el cash/QR de abonos a cuenta, pasado explícitamente en moneyReceivedCents', async () => {
+        const { doc } = await (async () => {
+            TestBed.configureTestingModule({
+                imports: [TranslateModule.forRoot()],
+                providers: [
+                    CurrencyPipe,
+                    { provide: SettingsService, useValue: { getSettings: () => of({ storeName: 'Mi Pimpollito', timezone: 'America/La_Paz' }) } },
+                ],
+            });
+            const pdfMakeMod = (await import('pdfmake/build/pdfmake')) as unknown as {
+                default: { createPdf: (doc: unknown) => unknown };
+            };
+            let captured: unknown;
+            spyOn(pdfMakeMod.default, 'createPdf').and.callFake(((d: unknown) => {
+                captured = d;
+                return { print: () => undefined };
+            }) as never);
+            await TestBed.inject(ReportsPdfService).export(data());
+            return { doc: captured as Record<string, unknown> };
+        })();
+        const content = doc['content'] as unknown[];
+        const closingBlock = content[content.length - 1] as { stack: unknown[] };
+        const lastChild = closingBlock.stack[closingBlock.stack.length - 1] as { stack: { text: string }[] };
+        // moneyReceivedCents = 58000 centavos = Bs 580.00, pasado explícitamente arriba.
+        expect(lastChild.stack[1].text).toContain('580');
+    });
+});
+
+/**
  * `giftCardsSoldCount: null` (consulta fallida, p. ej. índice todavía no
  * listo) jamás debe imprimirse como si fuera `0` (consulta válida, de
  * verdad cero Gift Cards vendidas) — distinción pedida explícitamente.

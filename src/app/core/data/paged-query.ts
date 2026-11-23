@@ -40,8 +40,16 @@ export interface PageResult<T> {
  *
  * Genérico a propósito: lo reutilizan tal cual Productos y Ventas en las
  * fases siguientes (plan, condición para avanzar de la Fase 2).
+ *
+ * Segundo parámetro de tipo `P` (Ventas a Cuenta, plan §26/Fase B): algunos
+ * módulos necesitan su PROPIO conjunto de tamaños de página (5/7/10, en vez
+ * del global 5/10/15) sin heredar el `PageSize` de todos los demás. `P`
+ * default a `PageSize` — ningún llamador existente (Productos, Ventas, Gift
+ * Cards) pasa este segundo argumento, así que su tipo y su comportamiento
+ * quedan exactamente iguales; solo un módulo que instancie
+ * `CursorPager<T, SuPageSizePropio>` usa el nuevo parámetro.
  */
-export class CursorPager<T> {
+export class CursorPager<T, P extends number = PageSize> {
     private cursors: QueryDocumentSnapshot<T>[] = [];
     private pageIndex = 0;
     private total = 0;
@@ -51,7 +59,7 @@ export class CursorPager<T> {
             constraints: QueryConstraint[],
         ) => Query<T>,
         private readonly buildCountQuery: () => Query<T>,
-        public pageSize: PageSize = DEFAULT_PAGE_SIZE,
+        public pageSize: P = DEFAULT_PAGE_SIZE as unknown as P,
     ) {}
 
     async first(): Promise<PageResult<T>> {
@@ -72,7 +80,7 @@ export class CursorPager<T> {
     }
 
     /** Cambia el tamaño de página y vuelve a la primera (plan §12.1). */
-    async setPageSize(pageSize: PageSize): Promise<PageResult<T>> {
+    async setPageSize(pageSize: P): Promise<PageResult<T>> {
         this.pageSize = pageSize;
         return this.first();
     }

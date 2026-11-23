@@ -1,0 +1,224 @@
+<app-title-bar [title]="'app.accountSales.create.title' | translate" backPath="/ventas-a-cuenta"></app-title-bar>
+
+<div class="flex flex-col gap-6">
+    @if (successfulPayment()) {
+    <!-- Éxito completo (FASE D, prompt §18/§25): nunca imprime solo, el usuario decide. -->
+    <div class="card p-6 flex flex-col gap-4">
+        <div class="flex items-center gap-2 text-green-700">
+            <i class="fas fa-circle-check text-2xl"></i>
+            <span class="text-lg font-semibold">{{ "app.accountSales.create.successTitle" | translate }}</span>
+        </div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.code" | translate }}</span><span class="font-mono">{{ successfulPayment()!.accountSale.code }}</span></div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.total" | translate }}</span><span>{{ successfulPayment()!.accountSale.totalCents | money }}</span></div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.paid" | translate }}</span><span>{{ successfulPayment()!.accountSale.totalCents - successfulPayment()!.payment.balanceAfterCents | money }}</span></div>
+        <div class="flex justify-between text-sm font-semibold"><span>{{ "app.accountSales.detail.balance" | translate }}</span><span>{{ successfulPayment()!.payment.balanceAfterCents | money }}</span></div>
+
+        <div class="flex justify-end gap-2 mt-2">
+            <button
+                pButton
+                type="button"
+                icon="fas fa-print"
+                class="p-button-outlined"
+                [label]="'app.accountSales.receipt.printAction' | translate"
+                [loading]="printing()"
+                (click)="printReceipt()"
+            ></button>
+            <button
+                pButton
+                type="button"
+                icon="fas fa-eye"
+                [label]="'app.accountSales.create.goToDetail' | translate"
+                (click)="goToDetail()"
+            ></button>
+        </div>
+    </div>
+    } @else {
+    @if (errorMessage() && !createdAccountSale()) {
+    <div class="rounded-lg bg-red-50 border border-red-300 text-red-800 px-4 py-3">
+        {{ errorMessage() }}
+    </div>
+    }
+
+    @if (createdAccountSale() && errorMessage()) {
+    <div class="rounded-lg bg-amber-50 border border-amber-400 text-amber-900 px-4 py-3">
+        <div class="font-semibold">
+            {{ "app.accountSales.create.partialFailureTitle" | translate : { code: createdAccountSale()!.code } }}
+        </div>
+        <div class="text-sm mt-1">{{ "app.accountSales.create.partialFailureHint" | translate }}</div>
+        <div class="text-sm mt-1">{{ errorMessage() }}</div>
+    </div>
+    }
+
+    <!-- Cliente -->
+    <div class="card p-4 flex flex-col gap-2">
+        <label class="text-sm font-medium">{{ "app.accountSales.create.customerLabel" | translate }}</label>
+        <input
+            pInputText
+            [ngModel]="customerName()"
+            (ngModelChange)="customerName.set($event)"
+            [maxlength]="customerNameMaxLength"
+            [placeholder]="'app.accountSales.create.customerPlaceholder' | translate"
+            [disabled]="!!createdAccountSale()"
+            class="w-full md:w-96"
+        />
+        @if (submitAttempted() && !customerNameValid()) {
+        <div class="text-sm text-red-600">{{ "app.accountSales.create.customerRequired" | translate }}</div>
+        }
+    </div>
+
+    <!-- Carrito -->
+    <div class="card p-4 flex flex-col gap-3">
+        <div class="flex flex-col md:flex-row gap-2 md:items-end justify-between">
+            <div class="flex flex-col gap-2 flex-1">
+                <label class="text-sm font-medium">{{ "app.sales.scan.label" | translate }}</label>
+                <input
+                    pInputText
+                    [ngModel]="scanCode()"
+                    (ngModelChange)="scanCode.set($event)"
+                    (keyup.enter)="onScanCode()"
+                    [placeholder]="'app.sales.scan.placeholder' | translate"
+                    [disabled]="!!createdAccountSale()"
+                    class="w-full"
+                />
+            </div>
+            <button
+                pButton
+                type="button"
+                [label]="'app.sales.extra.addAction' | translate"
+                class="p-button-outlined"
+                [disabled]="!!createdAccountSale()"
+                (click)="openExtraDialog()"
+            ></button>
+        </div>
+
+        @if (!cartLines().length) {
+        <p class="text-gray-500 text-sm">{{ "app.sales.cart.empty" | translate }}</p>
+        } @else {
+        <p-table [value]="cartLines()" [responsiveLayout]="'scroll'" styleClass="p-datatable-sm">
+            <ng-template pTemplate="header">
+                <tr>
+                    <th>{{ "app.sales.cart.code" | translate }}</th>
+                    <th>{{ "app.sales.cart.product" | translate }}</th>
+                    <th class="text-right">{{ "app.sales.cart.price" | translate }}</th>
+                    <th class="text-center">{{ "app.sales.cart.quantity" | translate }}</th>
+                    <th class="text-right">{{ "app.sales.cart.subtotal" | translate }}</th>
+                    <th></th>
+                </tr>
+            </ng-template>
+            <ng-template pTemplate="body" let-line>
+                <tr>
+                    <td class="font-mono text-sm">{{ line.kind === "PRODUCT" ? line.code : "—" }}</td>
+                    <td>{{ formatProductName(line.name) }}</td>
+                    <td class="text-right">{{ line.unitPriceCents | money }}</td>
+                    <td class="text-center">
+                        <div class="inline-flex items-center gap-2">
+                            <button
+                                pButton
+                                type="button"
+                                icon="fas fa-minus"
+                                class="p-button-text p-button-rounded p-button-sm"
+                                [disabled]="!!createdAccountSale()"
+                                (click)="decrementQty(line)"
+                            ></button>
+                            {{ line.quantity }}
+                            <button
+                                pButton
+                                type="button"
+                                icon="fas fa-plus"
+                                class="p-button-text p-button-rounded p-button-sm"
+                                [disabled]="!!createdAccountSale()"
+                                (click)="incrementQty(line)"
+                            ></button>
+                        </div>
+                        @if (line.kind === 'PRODUCT' && line.quantity > line.stockReference) {
+                        <div class="text-xs text-amber-600 mt-1">{{ "app.sales.cart.willGoNegative" | translate }}</div>
+                        }
+                    </td>
+                    <td class="text-right">{{ line.unitPriceCents * line.quantity | money }}</td>
+                    <td class="text-right">
+                        <button
+                            pButton
+                            type="button"
+                            icon="fas fa-trash"
+                            class="p-button-text p-button-rounded p-button-danger"
+                            [disabled]="!!createdAccountSale()"
+                            (click)="removeLine(line)"
+                        ></button>
+                    </td>
+                </tr>
+            </ng-template>
+        </p-table>
+        }
+        @if (submitAttempted() && !cartValid()) {
+        <div class="text-sm text-red-600">{{ "app.accountSales.create.emptyCart" | translate }}</div>
+        }
+    </div>
+
+    <!-- Total y primer abono -->
+    <div class="card p-4 flex flex-col gap-4">
+        <div class="flex justify-between items-center">
+            <span class="text-sm font-medium text-gray-600">{{ "app.accountSales.create.accountTotal" | translate }}</span>
+            <span class="text-xl font-bold">{{ totalCents() | money }}</span>
+        </div>
+
+        <div class="flex flex-col gap-2 max-w-xs">
+            <label class="text-sm font-medium">{{ "app.accountSales.create.firstPaymentLabel" | translate }}</label>
+            <p-inputNumber
+                [ngModel]="firstPaymentBs()"
+                (ngModelChange)="firstPaymentBs.set($event)"
+                mode="currency"
+                currency="BOB"
+                locale="es-BO"
+                [disabled]="!!createdAccountSale()"
+            ></p-inputNumber>
+            @if (submitAttempted() && !firstPaymentValid()) {
+            <div class="text-sm text-red-600">
+                {{
+                    (firstPaymentCents() > totalCents()
+                        ? "app.accountSales.create.firstPaymentExceedsTotal"
+                        : "app.accountSales.create.firstPaymentRequired"
+                    ) | translate
+                }}
+            </div>
+            }
+        </div>
+
+        <div class="flex justify-between items-center">
+            <span class="text-sm font-medium text-gray-600">{{ "app.accountSales.create.balanceAfterLabel" | translate }}</span>
+            <span class="text-lg font-semibold">{{ balanceAfterCents() | money }}</span>
+        </div>
+    </div>
+
+    <!-- Forma de pago del primer abono -->
+    @if (firstPaymentValid()) {
+    <div class="card p-4">
+        <app-account-payment-controls #paymentControls [targetCents]="firstPaymentCents()"></app-account-payment-controls>
+    </div>
+    }
+
+    <!-- Resumen antes de crear -->
+    <div class="card p-4 flex flex-col gap-2">
+        <div class="text-sm font-semibold text-gray-700 mb-1">{{ "app.accountSales.create.summaryTitle" | translate }}</div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.detail.customer" | translate }}</span><span>{{ customerName() || "—" }}</span></div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.create.accountTotal" | translate }}</span><span>{{ totalCents() | money }}</span></div>
+        <div class="flex justify-between text-sm"><span>{{ "app.accountSales.create.firstPaymentLabel" | translate }}</span><span>{{ firstPaymentCents() | money }}</span></div>
+        <div class="flex justify-between text-sm font-semibold"><span>{{ "app.accountSales.create.balanceAfterLabel" | translate }}</span><span>{{ balanceAfterCents() | money }}</span></div>
+    </div>
+
+    <div class="flex justify-end">
+        <button
+            pButton
+            type="button"
+            [label]="confirmLabel() | translate"
+            [loading]="submitting()"
+            (click)="confirm()"
+        ></button>
+    </div>
+    }
+</div>
+
+<app-add-extra-dialog
+    [visible]="extraDialogVisible()"
+    (visibleChange)="extraDialogVisible.set($event)"
+    (added)="onExtraAdded($event)"
+></app-add-extra-dialog>

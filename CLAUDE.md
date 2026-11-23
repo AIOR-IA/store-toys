@@ -435,6 +435,235 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
   aborta si el proyecto detectado no es `mi-pimpollito-dev`) — todavía SIN ejecutar con
   `--apply`.
 
+### Ventas a Cuenta (nuevo módulo, Fase A — backend/modelo, plan §26)
+
+- **Entidad separada, nunca `sales`.** `accountSales/{code}` (ID del documento = el propio
+  código visible, `AC000001`…, igual criterio que `giftCards/{cardCode}`) +
+  `accountSalePayments/{accountPaymentId}` (abonos, top-level — mismo criterio que
+  `giftCardMovements`, nunca subcolección) + `accountSaleCodeCounters/global` (contador
+  técnico, cerrado) + `accountSaleRequests/{accountSaleRequestId}` (ledger de idempotencia de
+  `createAccountSale`, cerrado). **Nunca se crea un documento en `sales` al completar el
+  pago** — los abonos cash/QR son el único dinero real, y crear una `Sale` al final volvería
+  a contabilizar lo que los abonos ya cobraron día por día (bloqueante de integración con
+  Reportes, ver más abajo).
+- **Stock: decremento inmediato, igual que una venta** (`Fase A`, decisión tomada tras
+  auditoría — se descartó `reservedStock`/`availableStock` para no tocar el schema de
+  `Product`). `createAccountSale` decrementa `stock` de los items `PRODUCT` con el mismo
+  `FieldValue.increment(-qty)` que `createSale`; un Extra nunca lo toca. `cancelAccountSale`
+  lo restaura. `deliverAccountSale` **nunca** vuelve a tocar stock (ya se reservó al crear).
+- **Estados:** `PENDING` (`balanceCents > 0`) → `PAID` (`balanceCents === 0`, listo para
+  entrega) → `DELIVERED` (entrega física confirmada) — y `CANCELLED`, terminal, solo
+  alcanzable desde `PENDING`.
+- **Cancelación — política de la primera versión:** `cancelAccountSale` (admin-only) solo
+  acepta `status === 'PENDING'` **y** `paidCents === 0`. Si ya hay algún abono, se rechaza con
+  `failed-precondition` — **no existe todavía política de reembolso/saldo a favor y no se
+  inventa una**: no se revierte caja histórica, no se devuelve dinero automáticamente. Decisión
+  explícita, no un `TODO`.
+- **Inmutabilidad total tras crear la cuenta.** `items`/`quantities`/`priceCents`/
+  `totalCents` nunca se editan, ni siquiera con `paidCents === 0` — no existe
+  `editAccountSale`. Si hubo un error: cancelar (solo posible sin abonos) y crear una cuenta
+  nueva.
+- **Items**: mismo discriminated union `kind: 'PRODUCT' | 'EXTRA'` de Ventas — snapshot
+  congelado (`productId`/`code`/`name`/`unitPriceCents`/`quantity`/`subtotalCents` para
+  PRODUCT; `name`/`unitPriceCents`/`quantity`/`subtotalCents` para EXTRA, sin stock). Un
+  `AccountSale` histórico nunca cambia si después cambia `products`.
+- **Formas de pago de un abono — exactamente las mismas seis combinaciones del POS**:
+  Efectivo, QR, Efectivo + QR, Gift Card, Gift Card + Efectivo, Gift Card + QR. **Gift Card +
+  Efectivo + QR prohibido.** Máximo 2 `payments[]`, un pago por método — misma validación de
+  forma que `createSale`.
+- **Sobre-pago, nunca.** El servidor rechaza (no recorta) cualquier abono cuya
+  `Σ payments[].amountCents` supere `accountSale.balanceCents` leído dentro de la misma
+  transacción. Gift Card aplica como máximo `min(saldo efectivo de la tarjeta, balanceCents
+  de la cuenta)` — mismo `Math.min` que ya usa `createSale`.
+- **Gift Card integrada de verdad, no una versión simplificada**: `registerAccountPayment`
+  reutiliza `resolveGiftCardBalance`/`resolveGiftCardBalanceRevision` de
+  `functions/src/giftcards.ts` (import directo, sin duplicar la lógica de saldo), valida
+  `ACTIVE`/`activeCycleId`/ciclo vigente igual que `createSale`, actualiza
+  `giftCards.balanceCents`/`balanceRevision` + `giftCardIssues.balanceCents`/`balanceRevision`
+  en la MISMA transacción, y registra el movimiento `REDEEMED` — con un campo NUEVO y
+  **aditivo** `accountSaleId` en el movimiento (nunca escribe el código AC en `saleId`, que
+  sigue significando únicamente "venta real"; `saleId` queda `null` en estos movimientos).
+- **Idempotencia fuerte en las dos escrituras de dinero/stock**, mismo patrón que
+  `topUpGiftCard` (snapshot canónico de la intención, comparado byte a byte en un reintento):
+  - `createAccountSale` exige `accountSaleRequestId` (generado en el cliente, igual mecanismo
+    que `generateSaleId()`/`generateTopUpId()`); el ledger técnico
+    `accountSaleRequests/{id}` guarda `customerName` + una firma determinística de los items
+    ya fusionados. Mismo id + misma intención → devuelve la cuenta ya creada, sin volver a
+    tocar stock ni generar un segundo código. Mismo id + payload distinto →
+    `failed-precondition` genérico.
+  - `registerAccountPayment` exige `accountPaymentId`; `accountSalePayments/{id}` guarda
+    `accountSaleId` + una firma de `payments[]` + `performedBy`. Mismo id + misma intención →
+    devuelve el resultado ya guardado (sin bajar el saldo ni redimir la gift card de nuevo).
+    Mismo id + payload distinto → `failed-precondition`.
+  - `cancelAccountSale`/`deliverAccountSale` no necesitan un id de idempotencia aparte: el
+    propio chequeo de `status` (igual criterio que `cancelSale`) hace que un reintento tras un
+    éxito se rechace sin duplicar el efecto.
+- **Código `AC000001`…**: mismo mecanismo que el código GENERADO de Gift Cards
+  (`accountSaleCodeCounters/global`, candidato verificado contra `accountSales/{code}` dentro
+  de la MISMA transacción que crea la cuenta) — nunca `max(existing)+1` ni un contador de
+  cliente.
+- **Concurrencia**: `registerAccountPayment` corre dentro de `db.runTransaction`, leyendo
+  `balanceCents` antes de cualquier escritura — dos abonos simultáneos nunca pueden dejar
+  `paidCents > totalCents` ni `balanceCents < 0` (Firestore reintenta al que pierde la
+  carrera con una lectura fresca, igual garantía que ya protege la redención de gift card en
+  `createSale`).
+- **(Estado original de la Fase A, superado por la Fase E más abajo)** en su momento el
+  módulo nació **sin UI** y **sin integración con `dailySummaries`/`dailySellerSummaries`/
+  Reportes** — bloqueante de release explícito, porque cada abono cash/QR es dinero nuevo
+  real del día (mismo principio que ya aplicó la Fase F de recargas de Gift Card). La UI
+  llegó en las Fases B-D y la integración financiera en la Fase E (ver más abajo): ambos
+  bloqueantes ya están resueltos, aunque el módulo sigue sin Confirmar entrega/Cancelación
+  desde UI y sin `deploy`. `products`/`giftCards`/`users`/`sales` no cambiaron de schema ni
+  de comportamiento para este módulo — la única interacción es `products.stock` y el saldo
+  de `giftCards`/`giftCardIssues`, siempre dentro de las Functions nuevas, con los
+  mecanismos ya existentes; `dailySummaries`/`dailySellerSummaries` solo ganaron los campos
+  aditivos de la Fase E.
+- **Fase B (lectura/navegación) IMPLEMENTADA:** listado + búsqueda (código AC vía
+  `lookupByCode`, cliente vía `customerNameLower`) + detalle de solo lectura, Rules relajadas
+  a `allow get, list: if isStaff()` en `accountSales`/`accountSalePayments` (las técnicas
+  siguen cerradas). Paginación propia 5/7/10, default 7 (`AccountSalePageSize`, nunca el
+  `PageSize` global) — logrado generalizando `CursorPager<T, P>` con un segundo parámetro de
+  tipo, sin afectar a ningún otro módulo que lo siga usando sin especificarlo.
+- **Fase C (creación + abonos desde UI) IMPLEMENTADA:** pantalla propia `/ventas-a-cuenta/nueva`
+  (nunca un diálogo, nunca una copia de `sales-pos.component.ts` — ver
+  `AccountPaymentControlsComponent`, pieza nueva y pequeña, propia de este módulo, que
+  reimplementa la verificación de 3 estados amarillo/verde/azul contra un MONTO OBJETIVO en
+  vez del total de una venta). Decisiones clave:
+  - **Cliente obligatorio** y **primer abono obligatorio `> 0`** en la UI normal, aunque el
+    backend admita técnicamente `paidCents: 0` al crear — decisión de UX, no del modelo.
+  - **`createAccountSale` + `registerAccountPayment` son DOS pasos de UI**, nunca uno: el
+    componente orquesta ambos, con `accountSaleRequestId`/`accountPaymentId` generados UNA
+    VEZ por intención (mismo mecanismo de siempre: `doc(collection(...)).id`) y reutilizados
+    en cualquier reintento — nunca regenerados mientras la intención siga viva.
+  - **Recuperación create OK / payment FAIL**: si el primer abono falla tras crear la cuenta,
+    la cuenta NUNCA se vuelve a crear — el botón pasa a "Reintentar abono" sobre la MISMA
+    cuenta y el MISMO `accountPaymentId`. Si el usuario abandona la pantalla, la cuenta queda
+    `PENDING` con `paidCents: 0`, visible y operable desde el listado/detalle normal.
+  - "Registrar abono" desde el detalle: visible solo `PENDING` con `balanceCents > 0`, admin y
+    vendedor por igual.
+- **Fase D (recibos de abonos) IMPLEMENTADA:** `AccountSaleReceiptService` (nuevo, NO
+  reutiliza `SaleReceiptService` directo — su documento es específico de `Sale` — pero SÍ
+  reutiliza su infraestructura 100% genérica: `RECEIPT_LOGO_BASE64`, `RECEIPT_ADDRESS_LINE`/
+  `RECEIPT_WHATSAPP_LINE`, el mismo patrón de `import()` dinámico de `pdfmake`). Un recibo es
+  por ABONO, nunca por "cuenta creada" — nunca existe un recibo sin un `AccountSalePayment`
+  ya persistido. Decisiones de modelo:
+  - **Snapshot histórico estricto**: el recibo se construye SOLO desde `AccountSale` +
+    `AccountSalePayment` ya persistidos — nunca `products`/`giftCards` actuales, nunca
+    `accountSale.paidCents`/`status` actual (que pueden haber avanzado desde entonces).
+    `previousPaidCents`/`totalPaidAfterCents` se reconstruyen como
+    `accountSale.totalCents - payment.balanceBeforeCents/AfterCents` — nunca sumando abonos
+    anteriores. El estado mostrado ("Pendiente"/"Pagado") se deriva SOLO de
+    `payment.balanceAfterCents`, nunca de `accountSale.status` (que podría ya ser
+    `DELIVERED`/`CANCELLED` para cuando se reimprime).
+  - **Primer abono detectado por invariante**, no por índice de UI:
+    `payment.balanceBeforeCents === accountSale.totalCents` — válido porque
+    `createAccountSale` siempre nace con `paidCents: 0` (Fase A) y `totalCents` nunca cambia
+    después (sin rebajas en V1). El primer recibo muestra la tabla completa de items; los
+    posteriores, una línea compacta ("Productos apartados: ...", sin el límite de 3 que sí
+    tiene el listado).
+  - **Límite auditado y documentado, no inventado**: `AccountSalePayment` nunca persiste
+    "efectivo recibido" ni "cambio" (solo `amountCents`, el monto APLICADO) — el recibo
+    imprime siempre ese monto aplicado, nunca un recibido/cambio que no existe en el modelo.
+    QR, por diseño, nunca permite un monto excedido, así que no tiene el mismo problema.
+  - `PAID` nunca imprime "ENTREGADO": el recibo final dice "PAGO COMPLETADO" +
+    "PRODUCTOS LISTOS PARA ENTREGA", nunca más que eso — `DELIVERED` sigue siendo una acción
+    humana futura (Fase E).
+  - La impresión **nunca es automática**: tras crear+primer abono, o tras un abono nuevo
+    desde el detalle, la UI ofrece "Imprimir comprobante" sobre el documento YA PERSISTIDO
+    (releído por ID, `AccountSalesService.getPayment()`) — el usuario decide. Reimprimir
+    desde el historial reutiliza la `AccountSale` y el `AccountSalePayment` ya cargados, sin
+    ninguna operación nueva ni escritura.
+- **Fase E (integración financiera) IMPLEMENTADA (backend + Reportes; plan §26.21):** cada
+  `registerAccountPayment` ahora actualiza `dailySummaries`/`dailySellerSummaries` **en la
+  MISMA transacción** que crea el `AccountSalePayment`, redime la Gift Card y actualiza el
+  saldo de la cuenta. Decisiones clave:
+  - **Crear una cuenta (`createAccountSale`) nunca es ingreso**: no toca `dailySummaries` ni
+    `dailySellerSummaries` — `totalCents` de una `AccountSale` es apartado, no dinero
+    cobrado. El dinero real entra abono por abono.
+  - **Solo cash/QR son dinero nuevo.** `dailySummaries` gana 4 campos aditivos, mismo
+    criterio que `giftCardTopUps*Cents` (opcionales, `?? 0` al leer, SIN backfill):
+    `accountSalePaymentsCents` (total aplicado = cash+qr+giftcard, para mostrar "total
+    abonado"), `accountSalePaymentsCashCents`, `accountSalePaymentsQrCents`,
+    `accountSalePaymentsGiftCardCents`. **"Dinero ingresado a caja" solo suma
+    cash+qr** — `accountSalePaymentsGiftCardCents` nunca entra a `receivedTotals()`: la
+    Gift Card aplicada en un abono ya se cobró al vender/recargar esa tarjeta, cobrarla de
+    nuevo aquí sería doble contabilización.
+  - **`dailySellerSummaries` se actualiza con `applySellerSummaryDelta()`** (sin nueva
+    lógica) con `cashDeltaCents`/`qrDeltaCents` = los del abono — atribuido a **quien
+    recibió el abono** (`performedBy`/`uid` de la llamada), nunca a
+    `accountSale.createdBy`. La Gift Card aplicada nunca aumenta la caja del vendedor.
+  - **`getSellerCashbox`** (`functions/src/sales-cashbox.ts`): el vendedor específico no
+    necesitó ningún cambio (ya lee `dailySellerSummaries`, que `applySellerSummaryDelta`
+    actualiza). El admin "Todos" (lectura agregada de `dailySummaries`) SÍ se extendió para
+    sumar `accountSalePaymentsCashCents`/`QrCents`, igual criterio que ya tenía para
+    `giftCardIssues*`/`giftCardTopUps*`.
+  - **`receivedTotals()`** (`reports.service.ts`), única fórmula compartida entre la
+    pantalla y el PDF de Reportes, ahora suma también
+    `accountSalePaymentsCashCents`/`QrCents` (opcionales en la firma, igual que las
+    recargas — `buildSellerBreakdown` los sigue sin atribuir por vendedor, decisión
+    explícita idéntica a la ya tomada para las recargas en la Fase F: no hay una consulta
+    de `accountSalePayments` por vendedor en este alcance). La pantalla gana una 4ª
+    tarjeta "Abonos Ventas a Cuenta" (monto/cash/qr/Gift Card aplicada) y el PDF gana una
+    sección propia + las filas "De abonos Ventas a Cuenta" en Efectivo/QR — **misma fuente
+    (`RangeTotals`/`receivedTotals()`), nunca una fórmula duplicada en el PDF.**
+  - **Idempotencia y concurrencia sin cambios de diseño**: el chequeo de
+    `accountPaymentId` ya existente (Fase A) devuelve el resultado guardado ANTES de
+    tocar `dailySummaries`/`dailySellerSummaries`, así que un reintento nunca duplica la
+    caja; un abono rechazado por saldo insuficiente (incluida una carrera de dos abonos
+    simultáneos) nunca llega a escribir el resumen.
+  - **`cancelAccountSale`/`deliverAccountSale` nunca tocan summaries** — la política de
+    cancelación de la Fase A ya exige `paidCents === 0` (sin abonos reales que revertir) y
+    entregar es una acción física que no mueve dinero ni stock.
+  - **Sin backfill**: un `dailySummaries` anterior a esta fase, o un día sin ningún abono,
+    simplemente no tiene estos 4 campos — se leen como `0` en frontend
+    (`daily-summary.converter.ts`) y backend (`?? 0` antes de cada suma).
+  - Tests: `tests/functions/account-sales.harness.js` E1-E19 (transacción de
+    `registerAccountPayment`/`createAccountSale`/`cancelAccountSale`/`deliverAccountSale`),
+    `tests/functions/daily-seller-summary.harness.js` E20-E26 (`getSellerCashbox`),
+    `reports.service.spec.ts` E27-E35 (`receivedTotals`/`mergeDailySummaries`),
+    `reports-pdf.service.spec.ts` E36-E40 (PDF). **Sin Confirmar entrega ni Cancelación
+    desde UI todavía** (fases futuras) — y sigue sin haber ningún `deploy`.
+- **Fase F (Confirmar entrega + Cancelación desde UI) IMPLEMENTADA (plan §26.22):** el
+  backend (`deliverAccountSale`/`cancelAccountSale`, Fase A) no necesitó ningún cambio — ya
+  cumplía exactamente las reglas de esta fase. Solo se expuso en frontend:
+  - **`PAID` ≠ `DELIVERED`**: pagar completamente nunca entrega automáticamente — es un paso
+    humano separado, a propósito (pagar no implica haber retirado la mercancía).
+    `ConfirmDeliverDialogComponent` (nuevo, `components/confirm-deliver-dialog/`) muestra
+    código/cliente/productos (snapshot de `accountSale.items`, nunca `products` actuales)
+    antes de llamar `deliverAccountSale`. Visible para **admin y vendedor** (acción de
+    mostrador, no financiera) solo cuando `status === 'PAID' && balanceCents === 0`.
+  - **Cancelación solo admin, solo `PENDING` con `paidCents === 0`** —
+    `ConfirmCancelAccountSaleDialogComponent` (nuevo,
+    `components/confirm-cancel-account-sale-dialog/`) pide un motivo obligatorio (trim, no
+    vacío, tope de 300 caracteres — mismo `MAX_CANCEL_REASON_LENGTH` que el backend) y
+    muestra los productos que se restaurarán al stock antes de confirmar. Sin reembolsos, sin
+    saldo a favor, sin edición de cuenta: no implementados, a propósito.
+  - **Carrera abono-vs-cancelación (prompt §27)**: la transacción de `cancelAccountSale`
+    siempre relee `paidCents` real — un admin con la pantalla abierta en `paidCents === 0`
+    que cancela después de que otro vendedor registró un abono recibe `failed-precondition`
+    sin restaurar stock. El diálogo emite un evento `refresh` distinto de `cancelled` en ese
+    caso: el padre relee la cuenta real, nunca asume éxito ni mantiene el estado viejo.
+  - **`AccountSaleDetailComponent`** gana `isAdmin()` (mismo patrón que
+    `GiftCardDetailDialogComponent`, vía `SessionService`), `canDeliver()`/`canCancel()`
+    computados sobre el snapshot actual, y bloques de info para `DELIVERED`
+    (`deliveredByName`/`deliveredAt`) y `CANCELLED` (`cancelledByName`/`cancelledAt`/
+    `cancelReason`, con la advertencia "Estos productos NO deben entregarse"). Ambos botones
+    desaparecen solo porque sus `computed()` ya no se cumplen — nunca una bandera manual.
+  - **Nunca toca stock/dinero desde el frontend**: ambos diálogos llaman exactamente a
+    `deliverAccountSale(code)`/`cancelAccountSale(code, reason)` — ninguna escritura directa
+    a `products`/`dailySummaries`/`dailySellerSummaries` desde Angular.
+  - **Recibos (Fase D) sin cambios**: un recibo histórico sigue imprimiendo "PAGO
+    COMPLETADO"/"PRODUCTOS LISTOS PARA ENTREGA" aunque la cuenta ya esté `DELIVERED` — no se
+    tocó `AccountSaleReceiptService`, ni se creó un recibo de entrega (fuera de alcance,
+    solo se guardan `deliveredAt/By/ByName`).
+  - Tests backend nuevos (brechas no cubiertas por A27-A35/E18-E19):
+    `tests/functions/account-sales.harness.js` F28 (deliver sobre `DELIVERED` rechaza), F34
+    (cancel sobre `PAID` rechaza), F35 (cancel sobre `DELIVERED` rechaza), F36-F37 (stock:
+    PRODUCT se restaura, EXTRA nunca tuvo), F41-F42 (`dailySellerSummaries` intacto), F43
+    (carrera abono-vs-cancelación). Tests frontend: specs propios de los dos diálogos nuevos
+    + un bloque "FASE F" en `account-sale-detail.component.spec.ts` (visibilidad de botones
+    por estado/rol, bloques de info, refresco tras evento). **Sin `deploy`.**
+
 ## Estado actual
 
 - **Fase 0A COMPLETADA** (`master`). El fork de SAHTOSO quedó limpio: 398 archivos
@@ -509,6 +738,28 @@ Un `user` **no** ve reportes, **no** cambia precios y **solo ve sus propias vent
 - **Siguiente paso:** resolver el bloqueo de la API key (plan §22.2), sembrar el primer
   admin a mano (§7.1 abajo), y verificar en vivo lo que la Fase 1 no pudo probar. Después:
   **FASE 2** — Usuarios, roles, guards y sidebar.
+- **Ventas a Cuenta — Fases A, B, C, D, E y F IMPLEMENTADAS (sin commit todavía).**
+  `functions/src/account-sales.ts` (`createAccountSale`, `registerAccountPayment` —
+  integrado con `dailySummaries`/`dailySellerSummaries` desde la Fase E —, `cancelAccountSale`,
+  `deliverAccountSale` — ambos sin cambios desde la Fase A, la Fase F solo los expuso en
+  UI). Frontend completo en `src/app/features/account-sales/`: sidebar ("Ventas a cuenta",
+  debajo de Usuarios), rutas `/ventas-a-cuenta` (listado), `/ventas-a-cuenta/nueva`
+  (creación) y `/ventas-a-cuenta/:code` (detalle); listado con búsqueda por código/cliente y
+  filtros por estado; creación con carrito (PRODUCT+EXTRA) + primer abono obligatorio;
+  registro de abonos posteriores desde el detalle; recibos PDF por abono
+  (`AccountSaleReceiptService`, inicial/posterior/final/reimpresión); Reportes (pantalla y
+  PDF) con el bloque "Abonos Ventas a Cuenta" integrado a "Dinero ingresado a caja" (plan
+  §26.21); **Confirmar entrega** (admin + vendedor, solo `PAID` con saldo 0) y **Cancelar**
+  (solo admin, solo `PENDING` sin abonos) desde el detalle, cada uno con su diálogo de
+  confirmación propio (plan §26.22). Harnesses/specs: `tests/functions/account-sales.harness.js`
+  (A1-A35 + E1-E19 + F28/F34/F35/F36/F37/F41/F42/F43, backend) +
+  `tests/functions/daily-seller-summary.harness.js` (E20-E26) + specs Angular
+  B1-B27/C1-C38/D1-D28 + `reports.service.spec.ts` E27-E35 + `reports-pdf.service.spec.ts`
+  E36-E40 + specs de `ConfirmDeliverDialogComponent`/`ConfirmCancelAccountSaleDialogComponent`
+  + bloque "FASE F" en `account-sale-detail.component.spec.ts` (F1-F25). Ver la sección
+  *Ventas a Cuenta* arriba y plan §26. **Sin reembolsos, sin saldo a favor, sin edición de
+  cuenta** (decisiones de la primera versión, no pendientes). **Sin deploy** — sigue la
+  revisión integral A-F, luego commit/push/Rules/Indexes/Functions/Hosting/smoke test.
 
 ## Comandos
 

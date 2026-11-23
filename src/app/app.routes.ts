@@ -24,6 +24,10 @@ import { adminGuard, authGuard } from '@core/session';
  * FASE 7: `/reportes` SÍ lleva `adminGuard` — igual que `/usuarios`, el
  * vendedor no ve el consolidado financiero por ninguna vía (CLAUDE.md, tabla
  * de roles; plan §18.3).
+ *
+ * Ventas a Cuenta (nuevo módulo, plan §26): `/ventas-a-cuenta` tampoco lleva
+ * `adminGuard` — admin y vendedor comparten listado y detalle, mismo
+ * criterio que `/ventas`/`/productos`/`/giftcards`.
  */
 export const routes: Routes = [
     {
@@ -58,6 +62,10 @@ export const routes: Routes = [
                 path: 'usuarios',
                 canActivate: [adminGuard],
                 loadChildren: () => import('./features/users/users.routes'),
+            },
+            {
+                path: 'ventas-a-cuenta',
+                loadChildren: () => import('./features/account-sales/account-sales.routes'),
             },
             {
                 path: 'reportes',

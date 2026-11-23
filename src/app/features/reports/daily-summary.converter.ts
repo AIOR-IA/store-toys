@@ -43,6 +43,13 @@ export const dailySummaryConverter: FirestoreDataConverter<DailySummary> = {
             giftCardTopUpsCents: data.giftCardTopUpsCents ?? 0,
             giftCardTopUpsCashCents: data.giftCardTopUpsCashCents ?? 0,
             giftCardTopUpsQrCents: data.giftCardTopUpsQrCents ?? 0,
+            // Abonos de Ventas a Cuenta (FASE E): un resumen anterior a esta
+            // fase, o un día sin ningún abono, no tiene estos 4 campos —
+            // mismo criterio defensivo que los de recargas de arriba.
+            accountSalePaymentsCents: data.accountSalePaymentsCents ?? 0,
+            accountSalePaymentsCashCents: data.accountSalePaymentsCashCents ?? 0,
+            accountSalePaymentsQrCents: data.accountSalePaymentsQrCents ?? 0,
+            accountSalePaymentsGiftCardCents: data.accountSalePaymentsGiftCardCents ?? 0,
             // Rediseño del PDF ejecutivo: un resumen anterior a este ajuste
             // (o un día sin ningún Extra vendido) no tiene este campo — sin
             // Extras ese día, mismo criterio defensivo de arriba.

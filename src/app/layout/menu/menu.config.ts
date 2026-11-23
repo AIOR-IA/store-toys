@@ -50,6 +50,12 @@ export const MENU: MenuEntry[] = [
         roles: ['admin'],
     },
     {
+        label: 'app.menu.accountSales',
+        icon: 'fas fa-hand-holding-dollar',
+        routerLink: ['/ventas-a-cuenta'],
+        roles: ['admin', 'user'],
+    },
+    {
         label: 'app.menu.reports',
         icon: 'fas fa-chart-line',
         routerLink: ['/reportes'],

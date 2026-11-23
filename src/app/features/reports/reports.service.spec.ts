@@ -29,6 +29,10 @@ describe('receivedTotals — Gift Card como ingreso al venderse', () => {
             giftCardTopUpsCents: 0,
             giftCardTopUpsCashCents: 0,
             giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0,
+            accountSalePaymentsCashCents: 0,
+            accountSalePaymentsQrCents: 0,
+            accountSalePaymentsGiftCardCents: 0,
             products: {},
             extras: {},
             ...o,
@@ -191,6 +195,10 @@ describe('receivedTotals/mergeDailySummaries — recargas de Gift Card (Fase F, 
             giftCardTopUpsCents: 0,
             giftCardTopUpsCashCents: 0,
             giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0,
+            accountSalePaymentsCashCents: 0,
+            accountSalePaymentsQrCents: 0,
+            accountSalePaymentsGiftCardCents: 0,
             products: {},
             extras: {},
             ...o,
@@ -306,6 +314,129 @@ describe('receivedTotals/mergeDailySummaries — recargas de Gift Card (Fase F, 
         expect(merged.giftCardTopUpsCents).toBe(0);
         expect(merged.giftCardTopUpsCashCents).toBe(0);
         expect(merged.giftCardTopUpsQrCents).toBe(0);
+        expect(receivedTotals(merged)).toEqual({ cashCents: bs(300), qrCents: bs(50), totalCents: bs(350) });
+    });
+});
+
+/**
+ * Abonos de Ventas a Cuenta integrados a Reportes (FASE E, plan §26.21):
+ * dinero NUEVO que entra a caja con cada abono (cash/QR), mismo criterio que
+ * una emisión o una recarga de Gift Card — nunca mercadería, nunca se
+ * mezcla con `totalCents`/`cashCents`/`qrCents` (exclusivos de `sales`).
+ * `accountSalePaymentsGiftCardCents` (Gift Card aplicada en un abono) NUNCA
+ * es ingreso nuevo. `registerAccountPayment` ya escribe estos 4 campos
+ * dentro de la misma transacción — Reportes solo los agrega.
+ */
+describe('receivedTotals/mergeDailySummaries — abonos de Ventas a Cuenta (FASE E, plan §26.21)', () => {
+    const summary = (o: Partial<DailySummary>): DailySummary =>
+        ({
+            dateKey: '2026-09-01',
+            monthKey: '2026-09',
+            year: 2026,
+            salesCount: 0,
+            itemsCount: 0,
+            totalCents: 0,
+            discountCents: 0,
+            cashCents: 0,
+            qrCents: 0,
+            giftCardCents: 0,
+            giftCardsIssuedCents: 0,
+            giftCardForfeitedCents: 0,
+            giftCardIssuesCashCents: 0,
+            giftCardIssuesQrCents: 0,
+            giftCardTopUpsCents: 0,
+            giftCardTopUpsCashCents: 0,
+            giftCardTopUpsQrCents: 0,
+            accountSalePaymentsCents: 0,
+            accountSalePaymentsCashCents: 0,
+            accountSalePaymentsQrCents: 0,
+            accountSalePaymentsGiftCardCents: 0,
+            products: {},
+            extras: {},
+            ...o,
+        }) as DailySummary;
+    const bs = (n: number) => n * 100;
+
+    it('E27. mergeDailySummaries suma accountSalePaymentsCents de varios días', () => {
+        const merged = mergeDailySummaries([
+            summary({ accountSalePaymentsCents: bs(50) }),
+            summary({ accountSalePaymentsCents: bs(30) }),
+        ]);
+        expect(merged.accountSalePaymentsCents).toBe(bs(80));
+    });
+
+    it('E28. mergeDailySummaries suma accountSalePaymentsCashCents de varios días', () => {
+        const merged = mergeDailySummaries([
+            summary({ accountSalePaymentsCashCents: bs(20) }),
+            summary({ accountSalePaymentsCashCents: bs(30) }),
+        ]);
+        expect(merged.accountSalePaymentsCashCents).toBe(bs(50));
+    });
+
+    it('E29. mergeDailySummaries suma accountSalePaymentsQrCents de varios días', () => {
+        const merged = mergeDailySummaries([
+            summary({ accountSalePaymentsQrCents: bs(10) }),
+            summary({ accountSalePaymentsQrCents: bs(15) }),
+        ]);
+        expect(merged.accountSalePaymentsQrCents).toBe(bs(25));
+    });
+
+    it('E30. receivedTotals: el efectivo recibido incluye el efectivo de abonos a cuenta', () => {
+        const merged = mergeDailySummaries([summary({ cashCents: bs(100), accountSalePaymentsCashCents: bs(50) })]);
+        expect(receivedTotals(merged).cashCents).toBe(bs(150));
+    });
+
+    it('E31. receivedTotals: el QR recibido incluye el QR de abonos a cuenta', () => {
+        const merged = mergeDailySummaries([summary({ qrCents: bs(100), accountSalePaymentsQrCents: bs(25) })]);
+        expect(receivedTotals(merged).qrCents).toBe(bs(125));
+    });
+
+    it('E32. moneyReceived = ventas + activaciones + recargas + abonos a cuenta, todas las fuentes de dinero nuevo juntas', () => {
+        const merged = mergeDailySummaries([
+            summary({
+                cashCents: bs(100),
+                qrCents: bs(100),
+                giftCardIssuesCashCents: bs(200),
+                giftCardIssuesQrCents: bs(100),
+                giftCardTopUpsCashCents: bs(50),
+                giftCardTopUpsQrCents: bs(25),
+                accountSalePaymentsCashCents: bs(30),
+                accountSalePaymentsQrCents: bs(15),
+            }),
+        ]);
+        const r = receivedTotals(merged);
+        expect(r.cashCents).toBe(bs(380));
+        expect(r.qrCents).toBe(bs(240));
+        expect(r.totalCents).toBe(bs(620));
+    });
+
+    it('E33. Gift Card aplicada en un abono (accountSalePaymentsGiftCardCents) NUNCA entra a moneyReceived', () => {
+        const merged = mergeDailySummaries([
+            summary({
+                cashCents: bs(100),
+                accountSalePaymentsCashCents: bs(50),
+                accountSalePaymentsGiftCardCents: bs(9999), // nunca debe sumarse
+            }),
+        ]);
+        const r = receivedTotals(merged);
+        expect(r.totalCents).toBe(bs(150));
+    });
+
+    it('E34. accountSalePaymentsCents (total abonado, incluye Gift Card) nunca entra a totalCents (mercadería)', () => {
+        const merged = mergeDailySummaries([
+            summary({ totalCents: bs(300), cashCents: bs(300), accountSalePaymentsCents: bs(9999) }),
+        ]);
+        expect(merged.totalCents).toBe(bs(300));
+    });
+
+    it('E35. un día sin ningún abono a cuenta (todo en 0) sigue funcionando exactamente igual que antes de esta fase', () => {
+        const merged = mergeDailySummaries([
+            summary({ cashCents: bs(100), qrCents: bs(50), giftCardIssuesCashCents: bs(200) }),
+        ]);
+        expect(merged.accountSalePaymentsCents).toBe(0);
+        expect(merged.accountSalePaymentsCashCents).toBe(0);
+        expect(merged.accountSalePaymentsQrCents).toBe(0);
+        expect(merged.accountSalePaymentsGiftCardCents).toBe(0);
         expect(receivedTotals(merged)).toEqual({ cashCents: bs(300), qrCents: bs(50), totalCents: bs(350) });
     });
 });

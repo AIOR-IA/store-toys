@@ -168,7 +168,7 @@
 </p-card>
 
 <!-- Desglose por forma de pago (prompt §33) -->
-<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
     <p-card [header]="'app.reports.breakdown.merchandiseTitle' | translate">
         @if (rangeTotals().discountCents > 0) {
         <div class="flex justify-between text-sm py-1"><span>{{ "app.reports.breakdown.grossMerchandise" | translate }}</span><span>{{ (rangeTotals().totalCents + rangeTotals().discountCents) | money }}</span></div>
@@ -188,6 +188,14 @@
         <div class="flex justify-between text-sm py-1"><span>{{ "app.reports.giftCards.topUps.amount" | translate }}</span><span class="font-semibold">{{ rangeTotals().giftCardTopUpsCents | money }}</span></div>
         <div class="flex justify-between text-sm py-1"><span>{{ "app.reports.giftCards.topUps.cash" | translate }}</span><span>{{ rangeTotals().giftCardTopUpsCashCents | money }}</span></div>
         <div class="flex justify-between text-sm py-1"><span>{{ "app.reports.giftCards.topUps.qr" | translate }}</span><span>{{ rangeTotals().giftCardTopUpsQrCents | money }}</span></div>
+    </p-card>
+    <!-- Abonos de Ventas a Cuenta (FASE E, nuevo módulo, plan §26.21) -->
+    <p-card [header]="'app.reports.accountSales.title' | translate">
+        <div class="flex justify-between text-sm py-1"><span>{{ "app.reports.accountSales.total" | translate }}</span><span class="font-semibold">{{ rangeTotals().accountSalePaymentsCents | money }}</span></div>
+        <div class="flex justify-between text-sm py-1"><span>{{ "app.sales.payment.cash" | translate }}</span><span>{{ rangeTotals().accountSalePaymentsCashCents | money }}</span></div>
+        <div class="flex justify-between text-sm py-1"><span>{{ "app.sales.payment.qr" | translate }}</span><span>{{ rangeTotals().accountSalePaymentsQrCents | money }}</span></div>
+        <div class="flex justify-between text-sm py-1"><span>{{ "app.sales.payment.giftcard" | translate }}</span><span>{{ rangeTotals().accountSalePaymentsGiftCardCents | money }}</span></div>
+        <div class="text-xs text-gray-400 mt-1">{{ "app.reports.accountSales.giftCardHint" | translate }}</div>
     </p-card>
 </div>
 
