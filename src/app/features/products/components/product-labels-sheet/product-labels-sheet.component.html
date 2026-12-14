@@ -3,10 +3,27 @@
     backPath="/productos"
 ></app-title-bar>
 
+<!-- Fuera del @if de carga: así el input conserva el texto mientras busca. -->
+<div class="flex justify-end mb-4">
+    <app-search-bar
+        [placeholder]="'app.products.labels.searchPlaceholder'"
+        [compact]="true"
+        [selectOnSearch]="true"
+        (searchValueChange)="onSearchInput($event)"
+        (onSearch)="onSearch($event)"
+    ></app-search-bar>
+</div>
+
 @if (loading()) {
 <app-spinner></app-spinner>
 } @else if (!rows().length) {
-<app-items-not-found></app-items-not-found>
+<app-items-not-found
+    [message]="
+        searchTerm()
+            ? 'app.products.labels.searchEmpty'
+            : 'app.common.messages.notFound'
+    "
+></app-items-not-found>
 } @else {
 <p class="text-sm text-gray-500 mb-3">
     {{ "app.products.labels.selectProducts" | translate }}

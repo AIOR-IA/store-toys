@@ -221,6 +221,8 @@
         "quantity": "Cantidad",
         "generatePdf": "Generar PDF",
         "selectedSummary": "Seleccionados: {{products}} · Etiquetas: {{labels}}",
+        "searchPlaceholder": "Buscar por código o nombre",
+        "searchEmpty": "No se encontraron productos con ese código o nombre.",
         "close": "Cerrar"
       },
       "chips": {

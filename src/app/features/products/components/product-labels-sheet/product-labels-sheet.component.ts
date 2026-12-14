@@ -2,20 +2,33 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { CheckboxModule } from 'primeng/checkbox';
 import {
     CardsPaginatorComponent,
     ItemsNotFoundComponent,
+    SearchBarComponent,
     SpinnerComponent,
     TitleBarComponent,
 } from '@shared/components/ui';
 import { ImageViewerComponent } from '@shared/components/ui/image-viewer/image-viewer.component';
 import { ProductImageComponent } from '@shared/components/ui/product-image/product-image.component';
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PageSize } from '@core/data';
+import {
+    CursorPager,
+    DEFAULT_PAGE_SIZE,
+    PAGE_SIZE_OPTIONS,
+    PageResult,
+    PageSize,
+} from '@core/data';
 import { ToastService } from '@core/services';
-import { BarcodeFormat, toJsBarcodeFormat } from '@core/utils';
+import {
+    BarcodeFormat,
+    looksLikeCode,
+    normalize,
+    toJsBarcodeFormat,
+} from '@core/utils';
 import { LABEL_SIZE_MM } from '@shared/constants';
 import { ProductNamePipe } from '@shared/pipes';
 import { formatProductName } from '@shared/utils';
@@ -61,6 +74,10 @@ export function sanitizeQuantity(value: number | null): number {
  * Firestore). Así cambiar de página o de tamaño de página no pierde nada, y
  * "Generar PDF" toma la selección completa, no solo lo que se ve.
  *
+ * La búsqueda (por código o por nombre) solo cambia las filas VISIBLES, nunca
+ * la selección. Un término con forma de código prueba primero el código exacto,
+ * luego el prefijo de código y, si nada coincide ("mp3"), el prefijo de nombre.
+ *
  * Ambas librerías se cargan con `import()` dinámico: solo esta pantalla las
  * usa, así que no tiene sentido pagarlas en el bundle inicial de toda la app
  * (`pdfmake` en particular es pesado por sus fuentes empaquetadas).
@@ -79,6 +96,7 @@ export function sanitizeQuantity(value: number | null): number {
         SpinnerComponent,
         ItemsNotFoundComponent,
         CardsPaginatorComponent,
+        SearchBarComponent,
         ImageViewerComponent,
         ProductImageComponent,
         ProductNamePipe,
@@ -101,6 +119,8 @@ export class ProductLabelsSheetComponent implements OnInit {
     viewerSrc = signal<string | null>(null);
 
     pageSize = signal<PageSize>(DEFAULT_PAGE_SIZE);
+    /** Término aplicado a la lista visible; vacío = listado normal. */
+    searchTerm = signal('');
     rows = signal<Product[]>([]);
     total = signal(0);
     hasNext = signal(false);
@@ -118,6 +138,8 @@ export class ProductLabelsSheetComponent implements OnInit {
     });
 
     private pager = this.createPager();
+    /** Descarta respuestas de una consulta que ya fue reemplazada por otra. */
+    private requestId = 0;
 
     ngOnInit(): void {
         this.loadFirstPage();
@@ -162,47 +184,80 @@ export class ProductLabelsSheetComponent implements OnInit {
         this.loadFirstPage();
     }
 
+    onSearch(term: string): void {
+        this.searchTerm.set(term.trim());
+        this.loadFirstPage();
+    }
+
+    /** Vaciar el input restaura el listado sin necesidad de pulsar "Buscar". */
+    onSearchInput(value: string): void {
+        if (!value.trim() && this.searchTerm()) this.onSearch('');
+    }
+
     goToFirstPage(): void {
         this.loadFirstPage();
     }
 
     onNextPage(): void {
-        this.loading.set(true);
-        this.pager
-            .next()
-            .then((result) => this.applyResult(result))
-            .catch(() => this.onLoadError());
+        this.run(() => this.pager.next());
     }
 
     onPrevPage(): void {
-        this.loading.set(true);
-        this.pager
-            .prev()
-            .then((result) => this.applyResult(result))
-            .catch(() => this.onLoadError());
+        this.run(() => this.pager.prev());
     }
 
-    private createPager() {
+    private createPager(): CursorPager<Product> {
         // Productos activos por nombre: misma consulta (y mismo índice) que el
         // filtro "Activos" del listado. El umbral de stock bajo no aplica aquí.
-        return this.productsService.createPager('active', '', this.pageSize(), 0);
+        return this.productsService.createPager(
+            'active',
+            this.searchTerm(),
+            this.pageSize(),
+            0,
+        );
     }
 
     private loadFirstPage(): void {
-        this.loading.set(true);
-        this.pager = this.createPager();
-        this.pager
-            .first()
-            .then((result) => this.applyResult(result))
-            .catch(() => this.onLoadError());
+        const term = this.searchTerm();
+        this.run(() => {
+            if (looksLikeCode(term)) return this.searchByCode(term);
+            this.pager = this.createPager();
+            return this.pager.first();
+        });
     }
 
-    private applyResult(result: {
-        rows: Product[];
-        hasNext: boolean;
-        hasPrev: boolean;
-        total: number;
-    }): void {
+    private async searchByCode(term: string): Promise<PageResult<Product>> {
+        const requestId = this.requestId;
+        const exact = await firstValueFrom(this.productsService.lookupByCode(term));
+        if (exact?.isActive && requestId === this.requestId) {
+            return { rows: [exact], hasNext: false, hasPrev: false, total: 1 };
+        }
+
+        const byCode = this.productsService.createCodePrefixPager(term, this.pageSize());
+        const result = await byCode.first();
+        if (requestId !== this.requestId) return result;
+        if (result.total > 0 || !normalize(term)) {
+            this.pager = byCode;
+            return result;
+        }
+
+        this.pager = this.createPager();
+        return this.pager.first();
+    }
+
+    private run(load: () => Promise<PageResult<Product>>): void {
+        const requestId = ++this.requestId;
+        this.loading.set(true);
+        load()
+            .then((result) => {
+                if (requestId === this.requestId) this.applyResult(result);
+            })
+            .catch(() => {
+                if (requestId === this.requestId) this.onLoadError();
+            });
+    }
+
+    private applyResult(result: PageResult<Product>): void {
         this.rows.set(result.rows);
         this.hasNext.set(result.hasNext);
         this.hasPrev.set(result.hasPrev);
@@ -212,6 +267,11 @@ export class ProductLabelsSheetComponent implements OnInit {
     }
 
     private onLoadError(): void {
+        // No dejar a la vista filas de una consulta anterior como si fueran el resultado.
+        this.rows.set([]);
+        this.total.set(0);
+        this.hasNext.set(false);
+        this.hasPrev.set(false);
         this.loading.set(false);
         this.hasLoadedOnce.set(true);
         this.toast.error('app.common.errors.general');

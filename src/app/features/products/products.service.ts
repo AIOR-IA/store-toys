@@ -145,6 +145,27 @@ export class ProductsService {
         );
     }
 
+    /**
+     * Productos ACTIVOS cuyo `code` empieza por `prefix` (búsqueda de la hoja
+     * de etiquetas). El código exacto NO pasa por aquí: `lookupByCode()` es más
+     * barato. Requiere el índice compuesto `isActive + code`.
+     */
+    createCodePrefixPager(prefix: string, pageSize: PageSize): CursorPager<Product> {
+        const code = normalizeCode(prefix);
+        const constraints = (): QueryConstraint[] => [
+            where('isActive', '==', true),
+            orderBy('code'),
+            startAt(code),
+            endAt(code + '\uf8ff'),
+        ];
+
+        return new CursorPager<Product>(
+            (extra) => query(this.productsCollection, ...constraints(), ...extra),
+            () => query(this.productsCollection, ...constraints()),
+            pageSize,
+        );
+    }
+
     /** Resuelve un escaneo o un código tecleado a su producto (plan §14.1). 1-2 lecturas. */
     lookupByCode(code: string): Observable<Product | null> {
         return from(this.doLookupByCode(normalizeCode(code)));
